@@ -25,6 +25,21 @@ prepare создаёт production.env при первом запуске. Для
 HELP
 }
 
+ensure_preview_builder() {
+  if sudo docker buildx version >/dev/null 2>&1; then
+    return
+  fi
+
+  local package=docker-buildx
+  if [[ "$(dpkg-query -W -f='${db:Status-Status}' docker-ce-cli 2>/dev/null)" == installed ]]; then
+    package=docker-buildx-plugin
+  fi
+  printf 'Устанавливаю Docker Buildx (%s).\n' "$package"
+  sudo apt-get update
+  sudo apt-get --no-remove install -y "$package"
+  sudo docker buildx version
+}
+
 build_preview_images() (
   local source service file context image
   source=$(mktemp -d)
@@ -35,12 +50,15 @@ build_preview_images() (
     if sudo docker --host unix:///var/run/docker.sock image inspect "$image" >/dev/null 2>&1; then
       continue
     fi
+    ensure_preview_builder
     case "$service" in
       frontend) file=frontend/Dockerfile; context=frontend ;;
       minio) file=scripts/ci/minio.Dockerfile; context=scripts/ci ;;
       *) file="$service/Dockerfile"; context=. ;;
     esac
-    sudo docker --host unix:///var/run/docker.sock build -f "$source/$file" -t "$image" "$source/$context"
+    printf 'Собираю образ %s.\n' "$service"
+    sudo docker --host unix:///var/run/docker.sock buildx build --builder default --load \
+      -f "$source/$file" -t "$image" "$source/$context"
   done
 )
 
