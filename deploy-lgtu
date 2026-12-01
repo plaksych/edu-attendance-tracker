@@ -8,7 +8,8 @@ usage() {
   ./deploy-lgtu prepare --fetch-model          # проверить локальные веса или скачать
   ./deploy-lgtu prepare --model-file /path/yolov8n.pt
   ./deploy-lgtu install                        # первый запуск
-  ./deploy-lgtu --preview install               # локальный тест БД и фронта
+  ./deploy-lgtu --preview install               # локальный тест БД, API и фронта
+  ./deploy-lgtu --preview install --no-admin    # создать администратора позже через admin
   ./deploy-lgtu --preview doctor
   ./deploy-lgtu --preview stop
   ./deploy-lgtu camera-network --cidrs 10.1.2.3/32
@@ -56,6 +57,10 @@ esac
 # Resolve supplied weights relative to the caller, before moving to the clone.
 case "$action" in
   prepare|install)
+    if [[ "$action" == install && "${1:-}" == --no-admin ]]; then
+      target+=(--no-admin)
+      shift
+    fi
     case "$#:${1:-}" in
       0:|1:--fetch-model) ;;
       2:--model-file)
@@ -89,7 +94,7 @@ case "$action" in
       sudo install -d -m 0755 /usr/local/lib/attendance-lgtu
       sudo install -m 0644 "$temp/kit.pyz" "$kit"
     fi
-    if [[ "$action" == install && ${#target[@]} -gt 0 ]]; then
+    if [[ "$action" == install && "${target[0]:-}" == --preview ]]; then
       build_preview_images
     fi
     sudo python3 -I "$kit" "$action" "${target[@]}"

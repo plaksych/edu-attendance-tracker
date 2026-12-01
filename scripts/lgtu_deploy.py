@@ -379,11 +379,13 @@ def storage(env):
         admin.policy_set(name, user=user)
 
 
-def install(env, dc):
+def install(env, dc, *, create_admin):
     cfg = inspect_release(env, dc)
     check(not (HOME / "installed").exists(), "Уже установлено. Используйте start или doctor.")
     root = Path(run("docker", "info", "-f", "{{.DockerRootDir}}", stdout=sp.PIPE).stdout.decode().strip())
-    check(shutil.disk_usage(root).free >= 40 * 1024**3, "Необходимо не менее 40 ГиБ свободного места Docker")
+    min_free_gib = 5 if PREVIEW else 40
+    check(shutil.disk_usage(root).free >= min_free_gib * 1024**3,
+          f"Необходимо не менее {min_free_gib} ГиБ свободного места Docker")
     refs = {service["image"] for name, service in cfg["services"].items()
             if not PREVIEW or name != "capture-manager"}
     for ref in sorted(refs):
@@ -421,7 +423,11 @@ def install(env, dc):
     health(env)
     write_new(HOME / "installed", (ROOT / "revision").read_text())
     print("Службы запущены. Автостарт: docker.service + restart: unless-stopped.")
-    dc("exec", "backend", "python", "-m", "app.admin", input("Имя первого администратора: ").strip())
+    if create_admin:
+        dc("exec", "backend", "python", "-m", "app.admin", input("Имя первого администратора: ").strip())
+    else:
+        command = "./deploy-lgtu --preview admin" if PREVIEW else "./deploy-lgtu admin"
+        print(f"Для создания администратора выполните {command}.")
 
 
 def health(env):
@@ -565,6 +571,7 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
     parser.add_argument("action", choices=["pack","prepare","install","start","stop","status","doctor","admin","camera-network","camera","debug","calibrate",
                                             "_roles","_storage","_grants"])
     parser.add_argument("--preview", action="store_true", help="Отдельный тестовый запуск на 127.0.0.1:18443")
+    parser.add_argument("--no-admin", action="store_true", help="Установить службы и создать администратора позднее командой admin")
     parser.add_argument("--cidrs", help="Разрешённые IP/подсети камер через запятую для camera-network")
     parser.add_argument("--output", default="lgtu-deploy.pyz")
     parser.add_argument("--model-file", type=Path, help="Файл проверенных весов для pack")
@@ -625,7 +632,7 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
     with (HOME / "operation.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if a == "install":
-            return install(env, dc)
+            return install(env, dc, create_admin=not args.no_admin)
         if a == "status":
             return dc("ps", "-a")
         if a == "doctor":
