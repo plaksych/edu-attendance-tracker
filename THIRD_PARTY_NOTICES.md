@@ -27,8 +27,12 @@ Ultralytics описывает AGPL-3.0 и Enterprise варианты; выбо
 [ONNX Runtime LICENSE](https://github.com/microsoft/onnxruntime/blob/main/LICENSE).
 
 `check_licenses.py` требует непустой Trivy inventory и блокирует AGPL/unknown/unlicensed до
-review. Это намеренный release gate, а не утверждение, что AGPL запрещена. В этой работе
-лицензионные исключения не добавлены. Серверные образы собраны на GitHub runner;
+review. Это намеренный release gate, а не утверждение, что AGPL запрещена.
+Для Debian `liblzma5 5.8.1-1+deb13u2` запись `none` в copyright относится
+к списку языков `po/LINGUAS`. Проверка учитывает эту запись по точной версии
+официального пакета, сохраняя инвентаризацию остальных лицензий.
+[Метаданные Debian](https://packages.debian.org/trixie/liblzma5).
+Серверные образы собраны на GitHub runner;
 инвентаризация выявила записи, требующие проверки владельцем. Результаты:
 [допуск кандидата](docs/production-readiness.md).
 
