@@ -17,7 +17,7 @@ ENV VITE_STATIC_DATA=$VITE_STATIC_DATA
 RUN if [ "$VITE_STATIC_DATA" = "false" ]; then rm -rf public/demo-data.json public/recognition-demo; fi
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:stable-alpine@sha256:4714e0b1b2577eaa1a6131d07c958b67f0eb68e6d0521e90c6e5287db8cf0bc5
+FROM nginx/nginx-unprivileged:1.30.8-alpine@sha256:00dd7b9d89a7683b2681184cbaa9535aa98d93d3a138ddd9ad323a16f000e35c
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 USER root

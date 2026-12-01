@@ -72,7 +72,12 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set separate storage administrator}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set storage administrator secret}
       MINIO_BROWSER: "off"
-    volumes: [miniodata:/data]
+      HOME: /tmp
+    volumes:
+      - type: volume
+        source: miniodata
+        target: /data
+        volume: {nocopy: true}
     mem_limit: 1g
 
   migrate:

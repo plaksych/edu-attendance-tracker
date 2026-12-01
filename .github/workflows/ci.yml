@@ -142,6 +142,12 @@ jobs:
         run: |
           sudo docker ps -a --filter label=com.docker.compose.project=attendance-prod-lgtu-preview \
             --format '{{.Names}} {{.Status}}'
+          for service in db minio backend frontend gateway; do
+            container="attendance-prod-lgtu-preview-${service}-1"
+            if sudo docker inspect "$container" >/dev/null 2>&1; then
+              sudo docker logs --tail 15 "$container"
+            fi
+          done
 
   frontend:
     runs-on: ubuntu-24.04

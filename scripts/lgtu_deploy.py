@@ -134,7 +134,7 @@ def preview_images():
     tag = f"attendance-lgtu-preview/{{}}:{revision}"
     return {
         "POSTGRES_IMAGE": "postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37",
-        "GATEWAY_IMAGE": "nginxinc/nginx-unprivileged:stable-alpine@sha256:4714e0b1b2577eaa1a6131d07c958b67f0eb68e6d0521e90c6e5287db8cf0bc5",
+        "GATEWAY_IMAGE": "nginx/nginx-unprivileged:1.30.8-alpine@sha256:00dd7b9d89a7683b2681184cbaa9535aa98d93d3a138ddd9ad323a16f000e35c",
         "MINIO_IMAGE": tag.format("minio"),
         "BACKEND_IMAGE": tag.format("backend"),
         "FRONTEND_IMAGE": tag.format("frontend"),
@@ -325,7 +325,7 @@ def inspect_release(env, dc):
 def in_namespace(dc, service, action):
     cid = dc("ps", "-q", service, stdout=sp.PIPE).stdout.decode().strip()
     pid = run("docker", "inspect", "-f", "{{.State.Pid}}", cid, stdout=sp.PIPE).stdout.decode().strip()
-    check(pid.isdigit() and int(pid) > 1, "Контейнер не запущен")
+    check(pid.isdigit() and int(pid) > 1, f"Контейнер {service} не запущен")
     target = ("--preview",) if PREVIEW else ()
     run("nsenter", "-t", pid, "-n", PY, Path(sys.argv[0]).resolve(), action, *target)
 
@@ -411,13 +411,17 @@ def install(env, dc, *, create_admin):
     os.chown(key, 0, 101)
     key.chmod(0o640)
     pull = ("--pull", "never") if PREVIEW else ()
+    print("Запускаю PostgreSQL и хранилище.", flush=True)
     dc("up", "-d", "--wait", "--wait-timeout", "120", "--no-build", *pull, "db", "minio")
+    print("Настраиваю роли базы и доступ к хранилищу.", flush=True)
     in_namespace(dc, "db", "_roles")
     in_namespace(dc, "minio", "_storage")
+    print("Создаю бакет и применяю миграции.", flush=True)
     for job in ("storage-init", "migrate"):
         dc("run", "--rm", "--no-deps", "-T", *pull, job)
     in_namespace(dc, "db", "_grants")
     from manage import SERVICES
+    print("Запускаю API, фоновые службы и фронтенд.", flush=True)
     dc("up", "-d", "--no-build", "--wait", "--wait-timeout", "180", *pull, *SERVICES,
        *(["capture-manager"] if networks(env) else []))
     health(env)
