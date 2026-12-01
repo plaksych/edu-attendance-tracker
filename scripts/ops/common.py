@@ -63,7 +63,7 @@ def read_env(path, private=True):
     return result
 
 
-def validate_env(env, production=True):
+def validate_env(env, production=True, *, local_images=()):
     mode = env.get("ENVIRONMENT")
     require(
         mode == "production" if production else mode in {"demo", "development"},
@@ -82,7 +82,8 @@ def validate_env(env, production=True):
     require(env.get("MINIO_BUCKET") == project, "Bucket namespace mismatch")
     for key in IMAGE_KEYS:
         require(
-            re.fullmatch(r"[^\s]+@sha256:[a-f0-9]{64}", env.get(key, "")),
+            env.get(key) in local_images
+            or re.fullmatch(r"[^\s]+@sha256:[a-f0-9]{64}", env.get(key, "")),
             f"{key} must be an immutable digest",
         )
     for key in (
@@ -234,7 +235,7 @@ def effective_config(env, env_file, local=False):
     return json.loads(result.stdout)
 
 
-def validate_config(config, production=True):
+def validate_config(config, production=True, *, local_images=()):
     services = config["services"]
     require(
         {
@@ -260,7 +261,8 @@ def validate_config(config, production=True):
     for name, service in services.items():
         require("build" not in service, f"No builds during deployment: {name}")
         require(
-            re.fullmatch(r"[^\s]+@sha256:[a-f0-9]{64}", service.get("image", "")),
+            service.get("image") in local_images
+            or re.fullmatch(r"[^\s]+@sha256:[a-f0-9]{64}", service.get("image", "")),
             f"Unpinned {name}",
         )
         require(

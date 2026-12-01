@@ -38,18 +38,18 @@ def confirm(action, project):
     )
 
 
-def smoke(env):
+def smoke(env, context=None):
     base = f"https://{env['APP_HOST']}:{env.get('HTTPS_PORT', '8443')}"
-    with urllib.request.urlopen(base + "/health/ready", timeout=10) as response:
+    with urllib.request.urlopen(base + "/health/ready", timeout=10, context=context) as response:
         require(json.load(response).get("status") == "ready", "API readiness failed")
-    with urllib.request.urlopen(base + "/", timeout=10) as response:
+    with urllib.request.urlopen(base + "/", timeout=10, context=context) as response:
         require(
             response.status == 200
             and "text/html" in response.headers.get("Content-Type", ""),
             "Frontend smoke failed",
         )
     try:
-        urllib.request.urlopen(base + "/api/v1/groups", timeout=10)
+        urllib.request.urlopen(base + "/api/v1/groups", timeout=10, context=context)
     except urllib.error.HTTPError as exc:
         require(
             exc.code in (401, 403), "Unauthenticated API request did not fail closed"
