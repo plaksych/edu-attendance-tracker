@@ -134,9 +134,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: {persist-credentials: false}
       - name: Install from the commit on a disposable runner
-        run: ./deploy-lgtu --preview install --no-admin --fetch-model
+        run: ./deploy --preview install --no-admin --fetch-model
       - name: Verify the API with a migrated database and private storage, and the frontend over HTTPS
-        run: ./deploy-lgtu --preview doctor
+        run: ./deploy --preview doctor
       - name: Show test service states on failure
         if: failure()
         run: |

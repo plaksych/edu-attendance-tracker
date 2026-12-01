@@ -5,9 +5,9 @@
 На Ubuntu 24.04 с Python 3.11+, Docker и Compose v2 из клона `production`:
 
 ```sh
-./deploy-lgtu check
-./deploy-lgtu --preview install --model-file /абсолютный/путь/yolov8n.pt
-./deploy-lgtu --preview doctor
+./deploy check
+./deploy --preview install --model-file /абсолютный/путь/yolov8n.pt
+./deploy --preview doctor
 ```
 
 Для загрузки весов по манифесту вместо `--model-file` используйте `--fetch-model`.
@@ -28,12 +28,12 @@ ssh -N -L 18443:127.0.0.1:18443 USER@VM
 `curl` скопируйте публичный сертификат из
 `/etc/attendance-lgtu/preview/fullchain.pem` и передайте его через
 `curl --cacert fullchain.pem https://localhost:18443/health/ready`.
-На ВМ `./deploy-lgtu --preview stop` остановит тестовые контейнеры с сохранением
-томов, а `./deploy-lgtu --preview start` запустит их снова.
+На ВМ `./deploy --preview stop` остановит тестовые контейнеры с сохранением
+томов, а `./deploy --preview start` запустит их снова.
 
 ## Штатная установка и камеры
 
-1. Выполните `./deploy-lgtu prepare --model-file /абсолютный/путь/yolov8n.pt`.
+1. Выполните `./deploy prepare --model-file /абсолютный/путь/yolov8n.pt`.
 2. Узнайте внутренний IPv4 ВМ через `ip -br -4 addr`. Попросите ИТ создать два
    имени в университетском DNS, для приложения и медиа, с A-записями на этот IP.
    Проверьте каждое имя на ВМ через `getent ahostsv4 ИМЯ`.
@@ -47,13 +47,13 @@ ssh -N -L 18443:127.0.0.1:18443 USER@VM
    Если сертификат выдан университетским УЦ, его корневой сертификат должен быть
    доверенным на ВМ и на компьютерах пользователей.
 4. Разместите согласованный `approved-release.json` для текущего SHA в
-   `/etc/attendance-lgtu`. Запустите `./deploy-lgtu install` и укажите IP ВМ и
-   два DNS-имени. Затем выполните `./deploy-lgtu doctor`.
+   `/etc/attendance-lgtu`. Запустите `./deploy install` и укажите IP ВМ и
+   два DNS-имени. Затем выполните `./deploy doctor`.
 5. Когда будут известны адреса камер, выполните
-   `./deploy-lgtu camera-network --cidrs 10.1.2.3/32,10.1.2.4/32` с полным
+   `./deploy camera-network --cidrs 10.1.2.3/32,10.1.2.4/32` с полным
    списком разрешённых IP или выделенных подсетей. Команда обновит конфигурацию
    API и запустит службу захвата, поэтому возможна краткая пауза HTTPS.
-   Затем выполните `./deploy-lgtu camera` для каждой камеры или добавьте её через
+   Затем выполните `./deploy camera` для каждой камеры или добавьте её через
    интерфейс. RTSP-адрес вводится отдельно от списка подсетей.
 
 ## До допуска

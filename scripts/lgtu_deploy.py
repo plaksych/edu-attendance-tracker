@@ -117,7 +117,7 @@ def select_release(preview):
         PY = HOME / "venv/bin/python"
         PROJECT = "attendance-prod-lgtu-preview"
     kit = Path(sys.argv[0])
-    check(zipfile.is_zipfile(kit), "Используйте ./deploy-lgtu или соберите архив командой pack.")
+    check(zipfile.is_zipfile(kit), "Используйте ./deploy или соберите архив командой pack.")
     with zipfile.ZipFile(kit) as z:
         revision = z.read("revision").decode()
     check(re.fullmatch(r"[a-f0-9]{40,64}", revision), "Неверная ревизия в PYZ")
@@ -390,7 +390,7 @@ def install(env, dc, *, create_admin):
             if not PREVIEW or name != "capture-manager"}
     for ref in sorted(refs):
         if sp.run(["docker", "image", "inspect", ref], stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode:
-            check("@sha256:" in ref, "Соберите тестовые образы командой ./deploy-lgtu --preview install.")
+            check("@sha256:" in ref, "Соберите тестовые образы командой ./deploy --preview install.")
             run("docker", "pull", ref)
     tag = (HOME / "instance").read_text()
     for key, uid in [("pgdata", 999), ("miniodata", 1000)]:
@@ -430,7 +430,7 @@ def install(env, dc, *, create_admin):
     if create_admin:
         dc("exec", "backend", "python", "-m", "app.admin", input("Имя первого администратора: ").strip())
     else:
-        command = "./deploy-lgtu --preview admin" if PREVIEW else "./deploy-lgtu admin"
+        command = "./deploy --preview admin" if PREVIEW else "./deploy admin"
         print(f"Для создания администратора выполните {command}.")
 
 
