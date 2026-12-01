@@ -11,12 +11,13 @@ usage() {
   ./deploy --preview install               # локальный тест БД, API и фронта
   ./deploy --preview install --no-admin    # создать администратора позже через admin
   ./deploy --preview doctor
+  ./deploy --preview run                    # запустить после остановки
   ./deploy --preview stop
   ./deploy camera-network --cidrs 10.1.2.3/32
   ./deploy camera                         # RTSP и привязка к аудитории
   ./deploy debug                          # проверочный JPEG
   ./deploy calibrate --count N            # сравнение с ручным подсчётом
-  ./deploy doctor | status | start
+  ./deploy doctor | status | run
 prepare создаёт production.env при первом запуске. Для загрузки весов из GitHub
 нужен HTTPS-доступ. Для штатного install нужны внутренний DNS, TLS и допуск.
 --preview install собирает локальные образы и сам настраивает HTTPS.
@@ -51,7 +52,7 @@ fi
 action=${1:-help}
 case "$action" in
   help|-h|--help) usage; exit 0 ;;
-  check|prepare|install|camera-network|camera|debug|calibrate|doctor|status|start|stop|admin) shift ;;
+  check|prepare|install|camera-network|camera|debug|calibrate|doctor|status|run|start|stop|admin) shift ;;
   *) usage >&2; exit 2 ;;
 esac
 # Resolve supplied weights relative to the caller, before moving to the clone.

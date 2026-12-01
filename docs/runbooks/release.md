@@ -29,7 +29,7 @@ ssh -N -L 18443:127.0.0.1:18443 USER@VM
 `/etc/attendance-lgtu/preview/fullchain.pem` и передайте его через
 `curl --cacert fullchain.pem https://localhost:18443/health/ready`.
 На ВМ `./deploy --preview stop` остановит тестовые контейнеры с сохранением
-томов, а `./deploy --preview start` запустит их снова.
+томов, а `./deploy --preview run` запустит их снова без повторной установки.
 
 ## Штатная установка и камеры
 

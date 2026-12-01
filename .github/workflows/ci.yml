@@ -135,6 +135,10 @@ jobs:
         with: {persist-credentials: false}
       - name: Install from the commit on a disposable runner
         run: ./deploy --preview install --no-admin --fetch-model
+      - name: Stop and run the installed stack
+        run: |
+          ./deploy --preview stop
+          ./deploy --preview run
       - name: Verify the API with a migrated database and private storage, and the frontend over HTTPS
         run: ./deploy --preview doctor
       - name: Show test service states on failure

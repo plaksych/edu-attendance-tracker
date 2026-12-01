@@ -381,7 +381,7 @@ def storage(env):
 
 def install(env, dc, *, create_admin):
     cfg = inspect_release(env, dc)
-    check(not (HOME / "installed").exists(), "Уже установлено. Используйте start или doctor.")
+    check(not (HOME / "installed").exists(), "Уже установлено. Используйте run или doctor.")
     root = Path(run("docker", "info", "-f", "{{.DockerRootDir}}", stdout=sp.PIPE).stdout.decode().strip())
     min_free_gib = 5 if PREVIEW else 40
     check(shutil.disk_usage(root).free >= min_free_gib * 1024**3,
@@ -561,7 +561,7 @@ def main():
   sudo python3 lgtu-deploy.pyz debug         получить контрольный JPEG без регистрации камеры
   sudo python3 lgtu-deploy.pyz calibrate --count 15   сравнить 3 порога по последнему JPEG
   sudo python3 lgtu-deploy.pyz doctor        проверить HTTPS, готовность API и закрытый доступ
-  sudo python3 lgtu-deploy.pyz start         повторный запуск без миграций и смены паролей
+  sudo python3 lgtu-deploy.pyz run           повторный запуск без миграций и смены паролей
 
 Перед install: согласованный approved-release.json из регламента проекта, fullchain.pem и
 privkey.pem в /etc/attendance-lgtu; внутренний УЦ должен быть доверенным. Имена приложения и
@@ -572,7 +572,7 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
 Пароли камер вводятся без эха. Диагностический JPEG сохраняется только на ВМ.
 Калибровка создаёт 3 материала в закрытом журнале сервера; можно указать --photo FILE.
 Число --count задаётся по ручной разметке. Глобальные параметры камер не перезаписываются.""")
-    parser.add_argument("action", choices=["pack","prepare","install","start","stop","status","doctor","admin","camera-network","camera","debug","calibrate",
+    parser.add_argument("action", choices=["pack","prepare","install","run","start","stop","status","doctor","admin","camera-network","camera","debug","calibrate",
                                             "_roles","_storage","_grants"])
     parser.add_argument("--preview", action="store_true", help="Отдельный тестовый запуск на 127.0.0.1:18443")
     parser.add_argument("--no-admin", action="store_true", help="Установить службы и создать администратора позднее командой admin")
@@ -609,7 +609,7 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             prepare()
             if args.action == "install" and Path(sys.executable) != PY:
-                check(not (HOME / "installed").exists(), "Уже установлено. Используйте start или doctor.")
+                check(not (HOME / "installed").exists(), "Уже установлено. Используйте run или doctor.")
                 check('ID=ubuntu' in Path("/etc/os-release").read_text().splitlines(), "Нужна Ubuntu Server")
                 if not PREVIEW:
                     check(APPROVAL.is_file(), f"Сначала разместите согласованный допуск: {APPROVAL}")
@@ -645,7 +645,7 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
         if a == "admin":
             return dc("exec", "backend", "python", "-m", "app.admin", input("Имя администратора: ").strip())
         check((HOME / "installed").is_file(), "Установка не завершена")
-        if a == "start":
+        if a in ("run", "start"):
             from manage import SERVICES
             dc("start", "db", "minio", *SERVICES, *(["capture-manager"] if networks(env) else []))
             return health(env)
