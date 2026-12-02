@@ -10,6 +10,7 @@ usage() {
   ./deploy install                        # первый запуск
   ./deploy --preview install               # локальный тест БД, API и фронта
   ./deploy --preview install --no-admin    # создать администратора позже через admin
+  ./deploy --preview build                 # собрать образы текущей ревизии для обновления
   ./deploy --preview doctor
   ./deploy --preview run                    # запустить после остановки
   ./deploy --preview stop
@@ -33,14 +34,16 @@ configure_install_proxy() {
     value=${!name:-${!upper:-}}
     if [[ -n "$value" ]]; then
       export "$name=$value" "$upper=$value"
-      sudo_proxy=(--preserve-env=http_proxy,HTTP_PROXY,https_proxy,HTTPS_PROXY,no_proxy,NO_PROXY)
+      if (( EUID != 0 )); then
+        sudo_proxy=(--preserve-env=http_proxy,HTTP_PROXY,https_proxy,HTTPS_PROXY,no_proxy,NO_PROXY)
+      fi
       proxy_build_args+=(--build-arg "$upper")
     fi
   done
 }
 
 ensure_preview_builder() {
-  if sudo docker buildx version >/dev/null 2>&1; then
+  if "${as_root[@]}" docker buildx version >/dev/null 2>&1; then
     return
   fi
 
@@ -49,9 +52,9 @@ ensure_preview_builder() {
     package=docker-buildx-plugin
   fi
   printf 'Устанавливаю Docker Buildx (%s).\n' "$package"
-  sudo "${sudo_proxy[@]}" apt-get update
-  sudo "${sudo_proxy[@]}" apt-get --no-remove install -y "$package"
-  sudo docker buildx version
+  "${as_root[@]}" "${sudo_proxy[@]}" apt-get update
+  "${as_root[@]}" "${sudo_proxy[@]}" apt-get --no-remove install -y "$package"
+  "${as_root[@]}" docker buildx version
 }
 
 build_preview_images() (
@@ -61,7 +64,7 @@ build_preview_images() (
   git archive "$rev" | tar -xf - -C "$source"
   for service in backend frontend recognition minio; do
     image="attendance-lgtu-preview/$service:$rev"
-    if sudo docker --host unix:///var/run/docker.sock image inspect "$image" >/dev/null 2>&1; then
+    if "${as_root[@]}" docker --host unix:///var/run/docker.sock image inspect "$image" >/dev/null 2>&1; then
       continue
     fi
     ensure_preview_builder
@@ -71,12 +74,14 @@ build_preview_images() (
       *) file="$service/Dockerfile"; context=. ;;
     esac
     printf 'Собираю образ %s.\n' "$service"
-    sudo "${sudo_proxy[@]}" docker --host unix:///var/run/docker.sock buildx build --builder default --load \
+    "${as_root[@]}" "${sudo_proxy[@]}" docker --host unix:///var/run/docker.sock buildx build --builder default --load \
       "${proxy_build_args[@]}" -f "$source/$file" -t "$image" "$source/$context"
   done
 )
 
 target=()
+as_root=()
+if (( EUID != 0 )); then as_root=(sudo); fi
 sudo_proxy=()
 proxy_build_args=()
 if [[ "${1:-}" == --preview ]]; then
@@ -86,7 +91,7 @@ fi
 action=${1:-help}
 case "$action" in
   help|-h|--help) usage; exit 0 ;;
-  check|prepare|install|camera-network|camera|debug|calibrate|doctor|status|run|start|stop|admin) shift ;;
+  check|prepare|install|build|camera-network|camera|debug|calibrate|doctor|status|run|start|stop|admin) shift ;;
   *) usage >&2; exit 2 ;;
 esac
 # Resolve supplied weights relative to the caller, before moving to the clone.
@@ -121,22 +126,33 @@ if [[ "$action" == check ]]; then
   exit 0
 fi
 case "$action" in
+  build)
+    if [[ "${target[0]:-}" != --preview || $# != 0 ]]; then usage >&2; exit 2; fi
+    configure_install_proxy
+    build_preview_images
+    ;;
   prepare|install)
     if [[ "$action" == install ]]; then configure_install_proxy; fi
     if [[ ! -r "$kit" ]]; then
       temp=$(mktemp -d)
       trap 'rm -f -- "$temp/kit.pyz"; rmdir -- "$temp"' EXIT
       python3 -I scripts/lgtu_deploy.py pack --output "$temp/kit.pyz" "$@"
-      sudo install -d -m 0755 /usr/local/lib/attendance-lgtu
-      sudo install -m 0644 "$temp/kit.pyz" "$kit"
+      "${as_root[@]}" install -d -m 0755 /usr/local/lib/attendance-lgtu
+      "${as_root[@]}" install -m 0644 "$temp/kit.pyz" "$kit"
     fi
     if [[ "$action" == install && "${target[0]:-}" == --preview ]]; then
       build_preview_images
     fi
-    sudo "${sudo_proxy[@]}" python3 -I "$kit" "$action" "${target[@]}"
+    "${as_root[@]}" "${sudo_proxy[@]}" python3 -I "$kit" "$action" "${target[@]}"
     ;;
   *)
+    home=/etc/attendance-lgtu
+    if [[ "${target[0]:-}" == --preview ]]; then home+=/preview; fi
+    if installed=$("${as_root[@]}" cat "$home/installed" 2>/dev/null); then
+      [[ "$installed" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || { echo 'Неверная установленная ревизия.' >&2; exit 1; }
+      kit="/usr/local/lib/attendance-lgtu/$installed.pyz"
+    fi
     [[ -r "$kit" ]] || { echo 'Сначала выполните prepare для этой ревизии.' >&2; exit 1; }
-    exec sudo python3 -I "$kit" "$action" "${target[@]}" "$@"
+    exec "${as_root[@]}" python3 -I "$kit" "$action" "${target[@]}" "$@"
     ;;
 esac

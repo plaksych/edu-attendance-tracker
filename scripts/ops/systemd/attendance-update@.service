@@ -1,0 +1,19 @@
+[Unit]
+Description=Attendance Tracker update (%i)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Environment=HOME=/root
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+EnvironmentFile=-/etc/attendance-lgtu/update-%i.env
+StateDirectory=attendance-update-%i
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -I /usr/local/lib/attendance-lgtu/lgtu_update.py %i
+TimeoutStartSec=45min
+StandardOutput=journal
+StandardError=journal

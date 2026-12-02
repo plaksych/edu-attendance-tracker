@@ -99,16 +99,22 @@ def write_new(path, value):
         f.write(value)
 
 
-def update_env(changes):
+def replace_text(path, value):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
+        f.write(value)
+    os.replace(f.name, path)
+
+
+def update_env(changes, target=None):
     lines = ENV.read_text().splitlines()
-    with tempfile.NamedTemporaryFile(mode="w", dir=HOME, delete=False) as f:
-        for line in lines:
-            key = line.partition("=")[0]
-            print(key + "=" + changes[key] if key in changes else line, file=f)
-    os.replace(f.name, ENV)
+    for i, line in enumerate(lines):
+        key = line.partition("=")[0].strip()
+        if key in changes:
+            lines[i] = key + "=" + changes[key]
+    replace_text(target or ENV, "\n".join(lines) + "\n")
 
 
-def select_release(preview):
+def select_release(preview, *, upgrading=False):
     global PREVIEW, HOME, ROOT, ENV, APPROVAL, PY, PROJECT
     PREVIEW = preview
     if preview:
@@ -125,7 +131,7 @@ def select_release(preview):
     marker = legacy / "revision"
     ROOT = legacy if marker.is_file() and marker.read_text() == revision else HOME / "releases" / revision
     installed = HOME / "installed"
-    check(not installed.exists() or installed.read_text() == revision,
+    check(upgrading or not installed.exists() or installed.read_text() == revision,
           "Для этой ВМ установлена другая ревизия. Используйте её PYZ или следуйте регламенту обновления.")
 
 
@@ -262,10 +268,11 @@ def private_bind(value):
     return addr
 
 
-def setup_ops():
+def setup_ops(env_file=None):
     sys.path.insert(0, str(ROOT / "scripts/ops"))
     import common
-    env = common.read_env(ENV)
+    env_file = env_file or ENV
+    env = common.read_env(env_file)
     images = preview_images() if PREVIEW else {}
     common.validate_env(env, local_images=images.values())
     check(env["COMPOSE_PROJECT_NAME"] == PROJECT, "Неверный проект")
@@ -279,12 +286,12 @@ def setup_ops():
     ctx = common.compose_environment(env)
     # Always operate on the local daemon, regardless of the user's Docker context.
     def dc(*args, **kw):
-        return run("docker", "--host", "unix:///var/run/docker.sock", *common.compose_args(env, ENV)[1:],
+        return run("docker", "--host", "unix:///var/run/docker.sock", *common.compose_args(env, env_file)[1:],
                    "--profile", "camera", "--profile", "ops", *args, env=ctx, **kw)
     return env, dc
 
 
-def inspect_release(env, dc):
+def inspect_release(env, dc, approval=None):
     import common
     from roles import role_config
     role_config(env)
@@ -297,7 +304,7 @@ def inspect_release(env, dc):
               and str(ports[0].get("published")) == "18443" and ports[0].get("protocol") == "tcp",
               "Тестовый HTTPS должен слушать только 127.0.0.1:18443")
     else:
-        rec = json.loads(APPROVAL.read_text())
+        rec = json.loads((approval or APPROVAL).read_text())
         images = {k: v["image"] for k, v in cfg["services"].items()}
         check(rec.get("revision") == (ROOT / "revision").read_text() and rec.get("images") == images
               and rec.get("schema_compatible") is True and all(rec.get(k) for k in
@@ -322,12 +329,12 @@ def inspect_release(env, dc):
     return cfg
 
 
-def in_namespace(dc, service, action):
+def in_namespace(dc, service, action, *options):
     cid = dc("ps", "-q", service, stdout=sp.PIPE).stdout.decode().strip()
     pid = run("docker", "inspect", "-f", "{{.State.Pid}}", cid, stdout=sp.PIPE).stdout.decode().strip()
     check(pid.isdigit() and int(pid) > 1, f"Контейнер {service} не запущен")
     target = ("--preview",) if PREVIEW else ()
-    run("nsenter", "-t", pid, "-n", PY, Path(sys.argv[0]).resolve(), action, *target)
+    run("nsenter", "-t", pid, "-n", PY, Path(sys.argv[0]).resolve(), action, *target, *options)
 
 
 def db_setup(env, grants):
@@ -445,6 +452,72 @@ def health(env):
             if i == 19:
                 raise
             time.sleep(2)
+
+
+def upgrade(approval):
+    from common import read_env
+    from manage import SERVICES
+
+    installed = HOME / "installed"
+    pending = HOME / "updating"
+    staged = HOME / "upgrade.env"
+    saved_approval = HOME / "updating-approval.json"
+    revision = (ROOT / "revision").read_text()
+    check(installed.is_file() and ENV.is_file(), "Сначала выполните install")
+    check(not pending.exists() or pending.read_text() == revision,
+          "Сначала завершите начатое обновление")
+    if installed.read_text() == revision:
+        env, _ = setup_ops()
+        health(env)
+        pending.unlink(missing_ok=True)
+        staged.unlink(missing_ok=True)
+        saved_approval.unlink(missing_ok=True)
+        return
+
+    previous = read_env(ENV)
+    if PREVIEW:
+        images = preview_images()
+    else:
+        approval = saved_approval if pending.exists() else approval or APPROVAL
+        evidence = json.loads(approval.read_text())
+        check(evidence.get("revision") == revision, "Допуск для другой ревизии")
+        images = {key: evidence["images"][service] for key, service in IMAGE_SERVICES.items()}
+        check(all(previous[key] == images[key] for key in ("POSTGRES_IMAGE", "MINIO_IMAGE")),
+              "Обновление PostgreSQL/MinIO требует отдельного обслуживания")
+    old_model = Path(previous["MODEL_FILE"])
+    managed = old_model in (HOME / "release/model.pt",
+                            HOME / "releases" / installed.read_text() / "model.pt")
+    changes = {**images, "MODEL_SHA256": json.loads((ROOT / FILES[2]).read_text())["sha256"]}
+    if managed:
+        changes["MODEL_FILE"] = str(ROOT / "model.pt")
+    update_env(changes, staged)
+    env, dc = setup_ops(staged)
+    print(f"Проверяю конфигурацию и образы {revision}.", flush=True)
+    cfg = inspect_release(env, dc, approval)
+    apps = [*SERVICES, *(["capture-manager"] if networks(env) else [])]
+    for ref in sorted({cfg["services"][service]["image"] for service in ["db", "minio", *apps]}):
+        if sp.run(["docker", "image", "inspect", ref], stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode:
+            check("@sha256:" in ref, "Ожидаемый локальный образ preview отсутствует")
+            run("docker", "pull", ref)
+    if not PREVIEW:
+        replace_text(saved_approval, approval.read_text())
+    pull = ("--pull", "never")
+    replace_text(pending, revision)
+    print("Останавливаю приложение и применяю миграции.", flush=True)
+    dc("stop", *apps)
+    dc("up", "-d", "--wait", "--wait-timeout", "120", "--no-build", *pull,
+       *(() if PREVIEW else ("--no-recreate",)), "db", "minio")
+    dc("run", "--rm", "--no-deps", "-T", *pull, "migrate")
+    in_namespace(dc, "db", "_grants", "--staged-grants")
+    print("Запускаю Docker-сервисы.", flush=True)
+    dc("up", "-d", "--no-build", "--wait", "--wait-timeout", "180", *pull, *apps)
+    print("Проверяю HTTPS, API и фронтенд.", flush=True)
+    health(env)
+    os.replace(staged, ENV)
+    replace_text(installed, revision)
+    pending.unlink()
+    saved_approval.unlink(missing_ok=True)
+    print(f"Обновление завершено. Активная ревизия: {revision}.", flush=True)
 
 
 def camera_network(env, dc, cidrs):
@@ -572,8 +645,10 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
 Пароли камер вводятся без эха. Диагностический JPEG сохраняется только на ВМ.
 Калибровка создаёт 3 материала в закрытом журнале сервера; можно указать --photo FILE.
 Число --count задаётся по ручной разметке. Глобальные параметры камер не перезаписываются.""")
-    parser.add_argument("action", choices=["pack","prepare","install","run","start","stop","status","doctor","admin","camera-network","camera","debug","calibrate",
+    parser.add_argument("action", choices=["pack","prepare","install","upgrade","run","start","stop","status","doctor","admin","camera-network","camera","debug","calibrate",
                                             "_roles","_storage","_grants"])
+    parser.add_argument("--approval-file", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--staged-grants", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--preview", action="store_true", help="Отдельный тестовый запуск на 127.0.0.1:18443")
     parser.add_argument("--no-admin", action="store_true", help="Установить службы и создать администратора позднее командой admin")
     parser.add_argument("--cidrs", help="Разрешённые IP/подсети камер через запятую для camera-network")
@@ -602,7 +677,8 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
         check(not home.is_symlink() and home.stat().st_uid == 0 and not home.stat().st_mode & 0o077,
               "Небезопасный каталог настроек")
     import fcntl
-    select_release(args.preview)
+    staged_grants = args.action == "_grants" and args.staged_grants
+    select_release(args.preview, upgrading=args.action == "upgrade" or staged_grants)
     if args.action in ("prepare", "install"):
         with (HOME / "operation.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -630,14 +706,29 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
     if Path(sys.executable) != PY:
         check(PY.exists(), "Сначала выполните install")
         os.execv(str(PY), [str(PY), str(Path(sys.argv[0]).resolve()), *sys.argv[1:]])
-    env, dc = setup_ops()
     a = args.action
+    if staged_grants:
+        check((HOME / "updating").read_text() == (ROOT / "revision").read_text(),
+              "Неверная ревизия миграции")
+        env, _ = setup_ops(HOME / "upgrade.env")
+        return db_setup(env, True)
     if a in ("_roles","_grants"):
+        env, _ = setup_ops()
         return db_setup(env, a == "_grants")
     if a == "_storage":
+        env, _ = setup_ops()
         return storage(env)
     with (HOME / "operation.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if a == "upgrade":
+            check((HOME / "installed").is_file(), "Сначала выполните install")
+            prepare()
+            sys.path.insert(0, str(ROOT / "scripts/ops"))
+            return upgrade(args.approval_file)
+        select_release(args.preview)
+        check(a in ("doctor", "status") or not (HOME / "updating").exists(),
+              "Сначала завершите начатое обновление")
+        env, dc = setup_ops()
         if a == "install":
             return install(env, dc, create_admin=not args.no_admin)
         if a == "status":

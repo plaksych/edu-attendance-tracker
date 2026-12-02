@@ -1,8 +1,9 @@
+import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 SCRIPTS = Path(__file__).resolve().parents[2]
@@ -12,9 +13,46 @@ sys.path.insert(0, str(SCRIPTS / "ops"))
 import lgtu_deploy as deploy
 from check_compose import fixture
 from common import read_env, validate_env
+from manage import SERVICES
 
 
 class CampusDeploymentTests(unittest.TestCase):
+    def test_failed_health_check_does_not_activate_new_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            release = home / "releases" / ("b" * 40)
+            release.mkdir(parents=True)
+            (release / "revision").write_text(release.name)
+            manifest = release / deploy.FILES[2]
+            manifest.parent.mkdir()
+            manifest.write_text(json.dumps({"sha256": "c" * 64}))
+            installed = home / "installed"
+            previous = "a" * 40
+            installed.write_text(previous)
+            env = home / "production.env"
+            env.touch(mode=0o600)
+            original = f"MODEL_FILE={home / 'release/model.pt'}\nMODEL_SHA256=old\nKEEP=secret\n"
+            env.write_text(original)
+            compose = Mock()
+            config = {"services": {name: {"image": "image"} for name in ["db", "minio", *SERVICES]}}
+            with (
+                patch.multiple(deploy, HOME=home, ENV=env, ROOT=release, PREVIEW=True),
+                patch.object(deploy, "setup_ops", return_value=({"CAMERA_ALLOWED_CIDRS": ""}, compose)),
+                patch.object(deploy, "inspect_release", return_value=config),
+                patch.object(deploy.sp, "run", return_value=Mock(returncode=0)),
+                patch.object(deploy, "in_namespace"),
+                patch.object(deploy, "health", side_effect=[OSError("health failed"), None]),
+            ):
+                with self.assertRaisesRegex(OSError, "health failed"):
+                    deploy.upgrade(None)
+                self.assertEqual(installed.read_text(), previous)
+                self.assertEqual(env.read_text(), original)
+                self.assertEqual((home / "updating").read_text(), release.name)
+                deploy.upgrade(None)
+            self.assertEqual(installed.read_text(), release.name)
+            self.assertEqual(read_env(env)["KEEP"], "secret")
+            self.assertFalse((home / "updating").exists())
+
     def test_prepare_new_revision_preserves_secrets_and_legacy_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
