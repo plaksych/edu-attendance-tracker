@@ -25,6 +25,20 @@ prepare создаёт production.env при первом запуске. Для
 HELP
 }
 
+configure_install_proxy() {
+  local pair name upper value
+  for pair in http_proxy:HTTP_PROXY https_proxy:HTTPS_PROXY no_proxy:NO_PROXY; do
+    name=${pair%:*}
+    upper=${pair#*:}
+    value=${!name:-${!upper:-}}
+    if [[ -n "$value" ]]; then
+      export "$name=$value" "$upper=$value"
+      sudo_proxy=(--preserve-env=http_proxy,HTTP_PROXY,https_proxy,HTTPS_PROXY,no_proxy,NO_PROXY)
+      proxy_build_args+=(--build-arg "$upper")
+    fi
+  done
+}
+
 ensure_preview_builder() {
   if sudo docker buildx version >/dev/null 2>&1; then
     return
@@ -35,8 +49,8 @@ ensure_preview_builder() {
     package=docker-buildx-plugin
   fi
   printf 'Устанавливаю Docker Buildx (%s).\n' "$package"
-  sudo apt-get update
-  sudo apt-get --no-remove install -y "$package"
+  sudo "${sudo_proxy[@]}" apt-get update
+  sudo "${sudo_proxy[@]}" apt-get --no-remove install -y "$package"
   sudo docker buildx version
 }
 
@@ -57,12 +71,14 @@ build_preview_images() (
       *) file="$service/Dockerfile"; context=. ;;
     esac
     printf 'Собираю образ %s.\n' "$service"
-    sudo docker --host unix:///var/run/docker.sock buildx build --builder default --load \
-      -f "$source/$file" -t "$image" "$source/$context"
+    sudo "${sudo_proxy[@]}" docker --host unix:///var/run/docker.sock buildx build --builder default --load \
+      "${proxy_build_args[@]}" -f "$source/$file" -t "$image" "$source/$context"
   done
 )
 
 target=()
+sudo_proxy=()
+proxy_build_args=()
 if [[ "${1:-}" == --preview ]]; then
   target=(--preview)
   shift
@@ -106,6 +122,7 @@ if [[ "$action" == check ]]; then
 fi
 case "$action" in
   prepare|install)
+    if [[ "$action" == install ]]; then configure_install_proxy; fi
     if [[ ! -r "$kit" ]]; then
       temp=$(mktemp -d)
       trap 'rm -f -- "$temp/kit.pyz"; rmdir -- "$temp"' EXIT
@@ -116,7 +133,7 @@ case "$action" in
     if [[ "$action" == install && "${target[0]:-}" == --preview ]]; then
       build_preview_images
     fi
-    sudo python3 -I "$kit" "$action" "${target[@]}"
+    sudo "${sudo_proxy[@]}" python3 -I "$kit" "$action" "${target[@]}"
     ;;
   *)
     [[ -r "$kit" ]] || { echo 'Сначала выполните prepare для этой ревизии.' >&2; exit 1; }

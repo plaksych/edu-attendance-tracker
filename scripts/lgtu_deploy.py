@@ -592,7 +592,6 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
         if k.startswith(("COMPOSE_", "DOCKER_")):
             del os.environ[k]
     os.environ["DOCKER_HOST"] = "unix:///var/run/docker.sock"
-    os.environ["NO_PROXY"] = "*"
     if args.preview:
         check(args.action not in ("camera-network", "camera", "debug", "calibrate"), "Камеры доступны в штатной установке")
     else:
@@ -624,6 +623,10 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
         print("Локальный тест: https://localhost:18443. Подключайтесь через SSH-туннель.")
     if args.action == "prepare":
         return
+    for key in ("http_proxy", "https_proxy", "no_proxy", "all_proxy"):
+        os.environ.pop(key, None)
+        os.environ.pop(key.upper(), None)
+    os.environ["NO_PROXY"] = "*"
     if Path(sys.executable) != PY:
         check(PY.exists(), "Сначала выполните install")
         os.execv(str(PY), [str(PY), str(Path(sys.argv[0]).resolve()), *sys.argv[1:]])
