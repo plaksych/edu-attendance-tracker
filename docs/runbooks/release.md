@@ -37,82 +37,6 @@ ssh -N -L 18443:127.0.0.1:18443 USER@VM
 На ВМ `./deploy --preview stop` остановит тестовые контейнеры с сохранением
 томов, а `./deploy --preview run` запустит их снова без повторной установки.
 
-## Автообновление на ВМ ЛГТУ
-
-Таймер на ВМ каждые пять минут проверяет ветку `production` исходящим
-запросом к GitHub. Доступ к ВМ из интернета для этого не нужен. Выберите
-режим по команде, которой изначально устанавливали приложение:
-
-| Установка на ВМ | Режим | Что применяется |
-|---|---|---|
-| `./deploy --preview install` | `preview` | Свежий коммит ветки `production`; Docker-образы собираются на ВМ |
-| `./deploy install` | `production` | SHA из согласованного допуска; ВМ использует утверждённые Docker-образы по digest |
-
-Один раз на ВМ из клона с этими файлами выполните:
-
-```sh
-MODE=preview                  # для ./deploy install используйте MODE=production
-sudo install -d -m 0755 /usr/local/lib/attendance-lgtu
-sudo install -m 0644 scripts/ops/lgtu_update.py /usr/local/lib/attendance-lgtu/
-sudo install -m 0644 scripts/ops/systemd/attendance-update@.service \
-  scripts/ops/systemd/attendance-update@.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now "attendance-update@$MODE.timer"
-sudo systemctl start "attendance-update@$MODE.service"
-```
-
-Таймер использует отдельный каталог Git в `/var/lib/attendance-update-<режим>`.
-Служба управляет Docker от root. Автосборку preview включайте на выделенной
-тестовой ВМ с записью в `production` только у доверенных сопровождающих.
-Команды `./deploy status` и `./deploy doctor` из обновлённого клона выбирают
-установленный комплект по SHA. Для тестовой установки добавьте `--preview`.
-
-Если нужен прокси, задайте `https_proxy`, `http_proxy` и при необходимости
-`no_proxy` в root-only файле `/etc/attendance-lgtu/update-<режим>.env`
-(права `0600`). Git и, для preview, источники пакетов должны быть доступны
-из ВМ. Для загрузки образов также настройте прокси самого Docker. Для
-закрытого репозитория понадобится Git-учётная запись с доступом на чтение,
-доступная фоновой службе от root без интерактивного входа.
-
-Штатный режим читает `/etc/attendance-lgtu/approved-release.json`. Чтобы
-публиковать допуск удалённо, задайте `ATTENDANCE_APPROVAL_URL=https://…` в
-`/etc/attendance-lgtu/update-production.env`. Укажите доверенный частный
-HTTPS-адрес, который отдаёт согласованный JSON напрямую. Если адрес требует
-Bearer-аутентификацию, сохраните токен в `/etc/attendance-lgtu/approval-token`
-с правами `0600`, владелец root. Публикуйте JSON после review и резервной
-копии по регламенту ниже. Образы PostgreSQL и MinIO в штатном режиме
-обновляются в отдельное окно обслуживания.
-
-На ВМ журнал показывает SHA, ход сборки, миграции и проверку запуска:
-
-```sh
-sudo systemctl list-timers 'attendance-update@*.timer'
-sudo journalctl -u "attendance-update@$MODE.service" -n 100 --no-pager
-sudo systemctl status "attendance-update@$MODE.service"
-```
-
-После успешного прогона служба возвращается в `inactive (dead)`, а результат
-остаётся в журнале.
-
-Для проверки из дома создайте fine-grained GitHub token для этого репозитория
-с правом **Commit statuses: Read and write**. Сохраните его в
-`/etc/attendance-lgtu/preview/github-status-token` для preview или в
-`/etc/attendance-lgtu/github-status-token` для production. Владелец файла
-root, права `0600`. У коммита появится статус `lgtu/preview` или
-`lgtu/production`. Статус успеха выставляется после запуска контейнеров,
-проверки HTTPS, фронтенда, `/health/ready` и отказа в доступе к API без
-авторизации. В GitHub передаётся только итог; подробности остаются в journal.
-Если ВМ недоступна или проверка Git не дошла до конкретного SHA, нового
-статуса на GitHub может не быть.
-
-Сборка и проверка образов проходят до остановки приложения. На время миграции
-и запуска возможна пауза. После начала миграции система при сбое повторит
-попытку для того же SHA. Если потребуется ручное восстановление, сначала
-остановите таймер командой
-`sudo systemctl disable --now "attendance-update@$MODE.timer"` и дождитесь
-выхода службы. Далее примените регламент отката с учётом текущей схемы.
-Архивы релизов и образы накапливаются на ВМ; следите за местом на диске.
-
 ## Штатная установка и камеры
 
 1. Выполните `./deploy prepare --model-file /абсолютный/путь/yolov8n.pt`.
@@ -148,8 +72,7 @@ root, права `0600`. У коммита появится статус `lgtu/p
    operational файлов, protected environments `production` и `github-pages` с required reviewers,
    prevent self-review и разрешёнными ветками main/production. Здесь эти настройки НЕ применялись.
 
-GitHub Actions при push в `production` или `main` не подключается к ВМ. Таймер
-в режиме preview видит изменения `production` при следующем опросе. `ci.yml` только проверяет и
+Ни push в `production`, ни push в `main` не запускает deployment. `ci.yml` только проверяет и
 сохраняет артефакты. `pages.yml` запускается вручную, повторяет CI на той же ревизии и публикует
 тот же demo artifact после environment approval. `PAGES_ENABLED` должен быть `true`;
 иначе deploy job skipped, CI build artifacts остаются доступны. Pages владелец включает вручную
