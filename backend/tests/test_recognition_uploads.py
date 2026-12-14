@@ -3,6 +3,11 @@ import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 from tempfile import TemporaryFile
+import shutil
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
 from PIL import Image
 
 from starlette.datastructures import Headers, UploadFile
@@ -20,6 +25,46 @@ def upload(filename: str, content_type: str, body: bytes = b"data") -> UploadFil
 
 
 class RecognitionUploadValidationTests(unittest.TestCase):
+    @unittest.skipUnless(
+        shutil.which("ffmpeg") and shutil.which("ffprobe") and Path("/dev/fd").exists(),
+        "requires FFmpeg and file descriptors",
+    )
+    def test_probe_reuses_upload_spool_and_rewinds_for_storage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "lecture.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=s=32x32:r=2:d=1",
+                    "-c:v",
+                    "mpeg4",
+                    str(path),
+                ],
+                check=True,
+                timeout=10,
+            )
+            with (
+                path.open("r+b") as stream,
+                patch(
+                    "app.services.file_validation.shutil.copyfileobj",
+                    side_effect=AssertionError("extra copy"),
+                ),
+            ):
+                stream.seek(0, 2)
+                stream.write(struct.pack(">I4s", 65536, b"free") + bytes(65528))
+                stream.flush()
+                result = describe_upload(
+                    UploadFile(file=stream, filename="lecture.mp4")
+                )
+                self.assertEqual(result.size_bytes, path.stat().st_size)
+                self.assertEqual(stream.tell(), 0)
+                self.assertEqual(stream.read(), path.read_bytes())
+
     def test_250_mib_boundary(self):
         limit = 250 * 1024**2
         with (

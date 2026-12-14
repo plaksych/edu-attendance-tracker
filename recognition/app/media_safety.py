@@ -54,7 +54,7 @@ def normalize_video(
                 "-select_streams",
                 "v:0",
                 "-show_entries",
-                "stream=width,height,duration,nb_frames,avg_frame_rate:format=duration",
+                "stream=width,height,duration,nb_frames,avg_frame_rate,r_frame_rate:format=duration",
                 "-of",
                 "json",
             ],
@@ -69,7 +69,13 @@ def normalize_video(
     width, height = int(stream["width"]), int(stream["height"])
     if min(width, height) <= 0 or width * height > settings.max_image_pixels:
         raise ValueError("video_pixel_limit")
-    duration = float(stream.get("duration", info.get("format", {}).get("duration", 0)))
+    duration_value = stream.get("duration")
+    if duration_value in (None, "N/A"):
+        duration_value = info.get("format", {}).get("duration")
+    try:
+        duration = float(duration_value)
+    except (TypeError, ValueError):
+        raise ValueError("video_duration_limit") from None
     if (
         not math.isfinite(duration)
         or not 0 < duration <= settings.max_video_duration_seconds
@@ -78,7 +84,16 @@ def normalize_video(
     if stream.get("nb_frames") not in (None, "N/A"):
         frames = int(stream["nb_frames"])
     else:
-        fps = Fraction(stream["avg_frame_rate"])
+        # Some WebM exports omit the average rate or report 0/0.
+        for key in ("avg_frame_rate", "r_frame_rate"):
+            try:
+                fps = Fraction(stream.get(key, "0"))
+            except (ValueError, ZeroDivisionError, TypeError):
+                continue
+            if fps > 0:
+                break
+        else:
+            raise ValueError("video_frame_rate_unknown")
         frames = max(1, round(duration * fps))
     if not 0 < frames <= settings.max_video_frames:
         raise ValueError("video_frame_limit")

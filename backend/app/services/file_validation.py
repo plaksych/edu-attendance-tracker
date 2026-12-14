@@ -2,10 +2,13 @@
 
 import json
 import math
+import os
 import shutil
 import subprocess
 import tempfile
 import warnings
+from contextlib import contextmanager
+from io import UnsupportedOperation
 from zipfile import BadZipFile, ZipFile
 from xml.etree import ElementTree
 
@@ -45,6 +48,30 @@ def validate_image(stream, suffix):
         stream.seek(0)
 
 
+@contextmanager
+def probe_input(stream):
+    """Reuse Starlette's seekable upload spool; in-memory test streams have no fd."""
+    try:
+        try:
+            fd = stream.fileno()
+        except (AttributeError, UnsupportedOperation):
+            fd = None
+        if fd is not None and os.path.exists(f"/dev/fd/{fd}"):
+            # A buffered seek to zero alone may leave the underlying fd ahead.
+            stream.seek(0, os.SEEK_END)
+            stream.seek(0)
+            yield f"/dev/fd/{fd}", (fd,)
+        else:
+            with tempfile.NamedTemporaryFile() as source:
+                shutil.copyfileobj(stream, source, 1024 * 1024)
+                source.flush()
+                yield source.name, ()
+    finally:
+        # /dev/fd may share the offset with the child (notably on macOS).
+        stream.seek(0, os.SEEK_END)
+        stream.seek(0)
+
+
 def validate_video(stream, suffix):
     header = stream.read(16)
     stream.seek(0)
@@ -55,10 +82,7 @@ def validate_video(stream, suffix):
     )
     if not valid:
         raise ValueError("Содержимое не соответствует формату видео")
-    with tempfile.NamedTemporaryFile(suffix=suffix) as source:
-        shutil.copyfileobj(stream, source, 1024 * 1024)
-        source.flush()
-        stream.seek(0)
+    with probe_input(stream) as (source, fds):
         try:
             result = subprocess.run(
                 [
@@ -77,9 +101,14 @@ def validate_video(stream, suffix):
                     "stream=codec_name,width,height:format=duration",
                     "-of",
                     "json",
-                    source.name,
+                    "-f",
+                    {".mp4": "mov", ".mov": "mov", ".avi": "avi", ".webm": "matroska"}[
+                        suffix
+                    ],
+                    source,
                 ],
                 capture_output=True,
+                pass_fds=fds,
                 timeout=settings.upload_probe_timeout_seconds,
                 check=True,
             )

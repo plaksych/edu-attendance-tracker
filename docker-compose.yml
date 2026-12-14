@@ -107,7 +107,7 @@ services:
 
   backend:
     <<: *runtime
-    # Multipart spool and seekable ffprobe copy may coexist for a single upload.
+    # Room for simultaneous multipart spools; ffprobe reuses their descriptors.
     tmpfs: ['/tmp:rw,noexec,nosuid,size=768m,mode=1777']
     mem_limit: 1g
     image: ${BACKEND_IMAGE:?Set tested backend image@sha256 digest}

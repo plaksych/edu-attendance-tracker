@@ -14,6 +14,34 @@ from app.media_safety import normalize_video, validate_image
 
 
 class MediaSafetyTests(unittest.TestCase):
+    def test_missing_stream_duration_and_unknown_average_rate(self):
+        stream = dict(
+            width=32,
+            height=32,
+            duration="N/A",
+            avg_frame_rate="0/0",
+            r_frame_rate="25/1",
+        )
+        probe = SimpleNamespace(
+            stdout=json.dumps(
+                dict(streams=[stream], format={"duration": "60"})
+            ).encode()
+        )
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch("app.media_safety.subprocess.run", return_value=probe),
+        ):
+            source = Path(folder) / "input.webm"
+            source.touch()
+            result = normalize_video(str(source), folder)
+            self.assertEqual((result.duration, result.source_frames), (60, 1500))
+            stream["r_frame_rate"] = "0/0"
+            probe.stdout = json.dumps(
+                dict(streams=[stream], format={"duration": "60"})
+            ).encode()
+            with self.assertRaisesRegex(ValueError, "video_frame_rate_unknown"):
+                normalize_video(str(source), folder)
+
     def test_pixel_limit_before_opencv_decode(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "image.png"
