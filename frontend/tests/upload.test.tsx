@@ -2,12 +2,29 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import { RecognitionPage } from '../src/pages/RecognitionPage'
+import { FramePreview, RecognitionPage } from '../src/pages/RecognitionPage'
 import { api } from '../src/api/client'
 import { managementApi } from '../src/api/management'
 import type { RecognitionUpload } from '../src/api/types'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
+it.each(['image', 'video'] as const)('shows the pending %s before inference', type => {
+  const upload = { media_type: type, filename: 'input', job: { result: null } } as RecognitionUpload
+  const media = { source_url: '/source', annotated_url: null, annotated_unavailable_reason: null, source_unavailable_reason: null, expires_in_seconds: 120 }
+  const { container } = render(<FramePreview upload={upload} media={media} refresh={vi.fn()} />)
+  expect(container.querySelector(type === 'image' ? 'img' : 'video[controls]')).toHaveAttribute('src', '/source')
+})
+it('falls back to the original on a broken annotation and offers fresh links', () => {
+  const refresh = vi.fn()
+  const upload = { media_type: 'image', filename: 'input' } as RecognitionUpload
+  const media = { source_url: '/source', annotated_url: '/frame', annotated_unavailable_reason: null, source_unavailable_reason: null, expires_in_seconds: 120 }
+  render(<FramePreview upload={upload} media={media} refresh={refresh} />)
+  expect(screen.getByRole('img')).toHaveAttribute('src', '/frame')
+  fireEvent.error(screen.getByRole('img'))
+  expect(screen.getByRole('img')).toHaveAttribute('src', '/source')
+  fireEvent.click(screen.getByText('Обновить ссылки'))
+  expect(refresh).toHaveBeenCalledOnce()
+})
 function prepare() {
   vi.spyOn(api, 'getRecognitionUploads').mockResolvedValue([])
   vi.spyOn(api, 'getRecognitionEvaluationSummary').mockResolvedValue({ checked_materials: 0, within_tolerance_count: 0, mean_absolute_error: null, median_absolute_error: null, max_absolute_error: null, mean_relative_error: null })

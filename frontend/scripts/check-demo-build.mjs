@@ -1,7 +1,7 @@
 import { preview } from 'vite'
 import { chromium } from '@playwright/test'
 const server = await preview({ base: '/edu-attendance-tracker/', build: { outDir: 'dist-demo' }, preview: { host: '127.0.0.1', port: 4188, strictPort: true } })
-const browser = await chromium.launch()
+const browser = await chromium.launch({ channel: process.env.BROWSER_TEST_CHANNEL || undefined })
 try {
   const page = await browser.newPage()
   const failures = []

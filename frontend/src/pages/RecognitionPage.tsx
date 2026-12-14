@@ -12,7 +12,9 @@ import { ProvenanceBadge } from '../components/Provenance'
 import { RecognitionHistory } from '../components/RecognitionHistory'
 import { managementApi, type Capabilities } from '../api/management'
 import type { SessionDetail } from '../api/types'
-const LocalRecognitionDialog = lazy(() => import('../components/LocalRecognitionDialog').then(m => ({ default: m.LocalRecognitionDialog })))
+const LocalRecognitionDialog = import.meta.env.VITE_STATIC_DATA === 'true'
+  ? lazy(() => import('../components/LocalRecognitionDialog').then(m => ({ default: m.LocalRecognitionDialog })))
+  : null
 import { Modal } from '../components/Modal'
 import { StatCard } from '../components/StatCard'
 import { fmtBytes, fmtClock } from '../lib/format'
@@ -46,22 +48,27 @@ function pct(value: number | null): string {
   return value === null ? '—' : `${Math.round(value * 100)}%`
 }
 
-function FramePreview({ upload, media }: { upload: RecognitionUpload; media: RecognitionUploadMedia | null }) {
+export function FramePreview({ upload, media, refresh }: { upload: RecognitionUpload; media: RecognitionUploadMedia | null; refresh: () => void }) {
   const [annotated, setAnnotated] = useState(true)
+  const [broken, setBroken] = useState<string[]>([])
   const [zoom, setZoom] = useState(1)
-  const result = upload.job.result
-  const source = annotated ? media?.annotated_url : upload.media_type === 'image' ? media?.source_url : null
-  if (!source || !result) {
-    return <div className="recognition-frame__empty">{media?.annotated_unavailable_reason ?? 'Контрольный кадр пока недоступен'}</div>
-  }
+  const frame = media?.annotated_url
+  const original = media?.source_url
+  const showFrame = !!frame && !broken.includes(frame) && (annotated || !original || broken.includes(original))
+  const source = showFrame ? frame : original && !broken.includes(original) ? original : null
+  const video = !showFrame && upload.media_type === 'video'
+  const failed = () => { if (source) setBroken(urls => [...urls, source]) }
   return (
-    <><div className="media-controls">
-      {!isStaticData && upload.media_type === 'image' && media?.source_url && <label><input type="checkbox" checked={annotated} onChange={e => setAnnotated(e.target.checked)} /> Разметка</label>}
+    <>{broken.length > 0 && <p role="alert">Не удалось открыть {broken.includes(frame ?? '') ? 'размеченный кадр' : 'исходный файл'}. <button className="btn btn--ghost btn--sm" onClick={refresh}>Обновить ссылки</button></p>}
+    {source ? <><div className="media-controls">
+      {!isStaticData && frame && original && !broken.length && <label><input type="checkbox" checked={showFrame} onChange={e => setAnnotated(e.target.checked)} /> Разметка</label>}
+      {!isStaticData && <span>{showFrame ? 'Размеченный кадр' : video ? 'Исходное видео' : 'Исходное изображение'}</span>}
       <label>Масштаб <input aria-label="Масштаб кадра" type="range" min="1" max="3" step="0.25" value={zoom} onChange={e => setZoom(Number(e.target.value))} /></label>
       <button className="btn btn--ghost btn--sm" onClick={() => setZoom(1)}>Сбросить масштаб</button>
     </div><div className="media-viewport"><div className="recognition-frame" style={{ width: `${zoom * 100}%`, maxWidth: 'none' }}>
-      <img src={source} alt={`${isStaticData ? 'Синтетическая схема, не результат инференса' : 'Контрольный кадр'}: ${upload.label ?? upload.filename}`} />
-    </div></div></>
+      {video ? <video src={source} controls preload="metadata" onError={failed} aria-label={upload.filename} /> :
+        <img src={source} onError={failed} alt={`${isStaticData ? 'Синтетическая схема, не результат инференса' : showFrame ? 'Контрольный кадр' : 'Исходное изображение'}: ${upload.label ?? upload.filename}`} />}
+    </div></div></> : <div className="recognition-frame__empty">{media?.source_unavailable_reason ?? media?.annotated_unavailable_reason ?? 'Предпросмотр недоступен'}</div>}</>
   )
 }
 
@@ -192,6 +199,8 @@ export function RecognitionPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [media, setMedia] = useState<RecognitionUploadMedia | null>(null)
   const [loadingMedia, setLoadingMedia] = useState(false)
+  const [mediaError, setMediaError] = useState<string | null>(null)
+  const [mediaRevision, setMediaRevision] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(params.has('session_id'))
   const [retrying, setRetrying] = useState(false)
@@ -224,14 +233,15 @@ export function RecognitionPage() {
       return
     }
     setLoadingMedia(true)
+    setMediaError(null)
     setMedia(null)
     let active = true
     api.getRecognitionUploadMedia(selected.id)
       .then(value => { if (active) setMedia(value) })
-      .catch(() => { if (active) setMedia(null) })
+      .catch(() => { if (active) setMediaError('Не удалось получить ссылки на медиафайлы.') })
       .finally(() => { if (active) setLoadingMedia(false) })
     return () => { active = false }
-  }, [selected?.id, selected?.job.status, selected?.job.id])
+  }, [selected?.id, selected?.job.status, selected?.job.id, mediaRevision])
 
   useEffect(() => {
     if (!uploads?.some((item) => ACTIVE_STATUSES.has(item.job.status))) return
@@ -330,7 +340,7 @@ export function RecognitionPage() {
                 <Status status={selected.job.status} />
               </div>
               {selected.job.result ? <ProvenanceBadge source={selected.provenance} /> : <span className="provenance">Серверная обработка · результат ещё не получен</span>}
-              {loadingMedia ? <div className="loading">Загрузка кадра…</div> : <FramePreview key={selected.id} upload={selected} media={media} />}
+              {loadingMedia ? <div className="loading">Загрузка кадра…</div> : mediaError ? <div role="alert">{mediaError} <button className="btn btn--ghost" onClick={() => setMediaRevision(n => n + 1)}>Повторить</button></div> : <FramePreview key={selected.id} upload={selected} media={media} refresh={() => setMediaRevision(n => n + 1)} />}
               <div className="recognition-inspector__facts">
                 <span>{selected.media_type === 'video' ? 'Видео' : 'Изображение'} · {fmtBytes(selected.size_bytes)}</span>
                 <span>порог {selected.job.confidence_threshold.toFixed(2)}</span>
@@ -369,7 +379,7 @@ export function RecognitionPage() {
         </div>
       </section>
 
-      {dialogOpen && (isStaticData ? (
+      {dialogOpen && (LocalRecognitionDialog ? (
         <Suspense fallback={<div className="loading" role="status">Подготовка локальной проверки…</div>}><LocalRecognitionDialog onClose={() => setDialogOpen(false)} /></Suspense>
       ) : (
         <UploadDialog onClose={() => setDialogOpen(false)} onCreated={(upload) => {

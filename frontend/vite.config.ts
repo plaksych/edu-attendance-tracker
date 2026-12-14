@@ -12,7 +12,11 @@ export default defineConfig({
     async closeBundle() {
       // These legacy photographs are not part of the synthetic fixture or live product.
       await rm(resolve(outputDirectory, 'recognition-demo'), { recursive: true, force: true })
-      if (process.env.VITE_STATIC_DATA !== 'true') await rm(resolve(outputDirectory, 'synthetic-classroom.png'), { force: true })
+      if (process.env.VITE_STATIC_DATA !== 'true') {
+        for (const asset of ['synthetic-classroom.png', 'demo-data.json', 'ort', 'models']) {
+          await rm(resolve(outputDirectory, asset), { recursive: true, force: true })
+        }
+      }
     },
   }],
   server: {
