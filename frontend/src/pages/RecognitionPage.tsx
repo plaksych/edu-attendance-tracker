@@ -370,6 +370,7 @@ export function RecognitionPage() {
                 finally { setRetrying(false) }
               }}>{retrying ? 'Создание версии…' : 'Повторить обработку'}</button>}
               <div className="recognition-inspector__footer">
+                {!isStaticData && <span>Материал № {selected.id}</span>}
                 <span>Создано {fmtClock(selected.created_at)}</span>
                 {selected.media_type === 'video' && media?.source_url && <a href={media.source_url} target="_blank" rel="noopener noreferrer">Открыть видео</a>}
               </div>

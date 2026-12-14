@@ -552,6 +552,46 @@ def calibrate(env, photo, reference):
     print("Порог для проверки на других кадрах:", best, "(не применён глобально).")
 
 
+class NoMediaRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def check_upload_media(env, identity, call):
+    path = f"/recognition/uploads/{identity}"
+    item = call(path)
+    job = item["job"]
+    check(job["status"] == "completed", f"Материал {identity}: статус {job['status']}; требуется завершённое задание")
+    result = job["result"] or {}
+    meta = result.get("inference_metadata") or {}
+    check(meta.get("provenance") == "server_inference" and meta.get("model_sha256") == env["MODEL_SHA256"]
+          and result.get("sampled_frames", 0) > 0, "Нет результата от серверной модели текущего релиза")
+    links = call(path + "/media")
+    origin = f"https://{env['APP_HOST']}:{env.get('HTTPS_PORT', '8443')}"
+    # No API cookie, redirects or ambient proxy: exercise the same signed gateway path as the browser.
+    reader = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoMediaRedirect())
+    for key in ("source", "annotated"):
+        url = links.get(key + "_url")
+        check(url and url.startswith(f"/_media/{env['MINIO_BUCKET']}/") and urlsplit(url).query,
+              f"{key}: нет действующей ссылки через шлюз (проверьте срок хранения и версию API)")
+        req = urllib.request.Request(origin + url, headers={"Range": "bytes=0-1"})
+        try:
+            with reader.open(req, timeout=15) as response:
+                bounds = re.fullmatch(r"bytes 0-1/(\d+)", response.headers.get("Content-Range", ""))
+                check(response.status == 206 and bounds, f"{key}: шлюз не вернул диапазон байтов")
+                size, first = int(bounds[1]), response.read(3)
+                check(len(first) == 2 and size >= 2, f"{key}: неполный ответ хранилища")
+                if key == "source":
+                    check(size == item["size_bytes"], "Размер исходного файла отличается от записи в БД")
+                else:
+                    check(first == b"\xff\xd8" and response.headers.get_content_type() == "image/jpeg",
+                          "Вместо контрольного JPEG шлюз вернул другой формат")
+        except HTTPError as exc:
+            raise SystemExit(f"{key}: шлюз вернул HTTP {exc.code}; проверьте шлюз, подпись и часы сервера") from None
+    print(f"Материал {identity}: модель релиза, кадров {result['sampled_frames']}, "
+          f"найдено людей {result['people_count']}. Исходник и контрольный JPEG доступны через HTTPS.")
+
+
 def main():
     parser = argparse.ArgumentParser(description="ЛГТУ: установка, запуск и диагностика на самой ВМ",
         formatter_class=argparse.RawDescriptionHelpFormatter, epilog="""На выделенной ВМ с sudo и systemd:
@@ -573,7 +613,7 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
 Калибровка создаёт 3 материала в закрытом журнале сервера; можно указать --photo FILE.
 Число --count задаётся по ручной разметке. Глобальные параметры камер не перезаписываются.""")
     parser.add_argument("action", choices=["pack","prepare","install","run","start","stop","status","doctor","admin","camera-network","camera","debug","calibrate",
-                                            "_roles","_storage","_grants"])
+                                            "verify-recognition","_roles","_storage","_grants"])
     parser.add_argument("--preview", action="store_true", help="Отдельный тестовый запуск на 127.0.0.1:18443")
     parser.add_argument("--no-admin", action="store_true", help="Установить службы и создать администратора позднее командой admin")
     parser.add_argument("--cidrs", help="Разрешённые IP/подсети камер через запятую для camera-network")
@@ -582,7 +622,10 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
     parser.add_argument("--fetch-model", action="store_true", help="Для pack: загрузить веса по manifest, если их нет")
     parser.add_argument("--photo", type=Path)
     parser.add_argument("--count", type=int)
+    parser.add_argument("--upload-id", type=int, help="Номер завершённого материала в журнале распознавания")
     args = parser.parse_args()
+    if args.action == "verify-recognition":
+        check(args.upload_id and args.upload_id > 0, "Укажите --upload-id с положительным номером материала")
     if args.action == "pack":
         return pack(args.output, args.model_file, args.fetch_model)
     check(sys.platform == "linux" and os.geteuid() == 0, "Запустите через sudo на Ubuntu Server")
@@ -593,7 +636,7 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
             del os.environ[k]
     os.environ["DOCKER_HOST"] = "unix:///var/run/docker.sock"
     if args.preview:
-        check(args.action not in ("camera-network", "camera", "debug", "calibrate"), "Камеры доступны в штатной установке")
+        check(args.action not in ("camera-network", "camera", "debug", "calibrate", "verify-recognition"), "Команда доступна в штатной установке")
     else:
         check(args.action != "stop", "Команда stop предназначена для --preview.")
     homes = (HOME, HOME / "preview") if args.preview else (HOME,)
@@ -636,6 +679,9 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
         return db_setup(env, a == "_grants")
     if a == "_storage":
         return storage(env)
+    if a == "verify-recognition":
+        with login(env) as call:
+            return check_upload_media(env, args.upload_id, call)
     with (HOME / "operation.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if a == "install":
