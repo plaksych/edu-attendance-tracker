@@ -36,8 +36,8 @@ class Settings(BaseSettings):
     memory_limit_mb: int = Field(default=4096, ge=256)
     max_file_size_mb: int = Field(default=512, ge=1)
     max_image_pixels: int = Field(default=20_000_000, ge=1)
-    max_video_frames: int = Field(default=18000, ge=1)
-    max_video_duration_seconds: int = Field(default=600, ge=1)
+    max_video_frames: int = Field(default=36000, ge=1)
+    max_video_duration_seconds: int = Field(default=1200, ge=1)
     max_decoded_bytes: int = Field(default=4_000_000_000, ge=1)
     inference_image_size: int = 960
     inference_threads: int = Field(default=1, ge=1, le=8)

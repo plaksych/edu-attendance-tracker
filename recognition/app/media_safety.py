@@ -4,6 +4,8 @@ import json
 import math
 import subprocess
 import warnings
+from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 from PIL import Image
@@ -23,7 +25,17 @@ def validate_image(path: str) -> None:
             image.verify()
 
 
-def normalize_video(path: str, directory: str) -> str:
+@dataclass(frozen=True)
+class NormalizedVideo:
+    path: str
+    duration: float
+    source_frames: int
+    sampled: bool
+
+
+def normalize_video(
+    path: str, directory: str, sample_rate: float = 1.0
+) -> NormalizedVideo:
     # Input is a cached pipe, not a URL. Cache permits seeking in ordinary MP4.
     # Referenced local files and network URLs are
     # unavailable to demuxers; only the generated AVI reaches OpenCV.
@@ -35,12 +47,14 @@ def normalize_video(path: str, directory: str) -> str:
                 "error",
                 "-protocol_whitelist",
                 "cache,pipe",
+                "-read_ahead_limit",
+                "-1",
                 "-i",
                 "cache:pipe:0",
                 "-select_streams",
                 "v:0",
                 "-show_entries",
-                "stream=width,height,duration,nb_frames:format=duration",
+                "stream=width,height,duration,nb_frames,avg_frame_rate:format=duration",
                 "-of",
                 "json",
             ],
@@ -56,8 +70,29 @@ def normalize_video(path: str, directory: str) -> str:
     if min(width, height) <= 0 or width * height > settings.max_image_pixels:
         raise ValueError("video_pixel_limit")
     duration = float(stream.get("duration", info.get("format", {}).get("duration", 0)))
-    if not math.isfinite(duration) or duration > settings.max_video_duration_seconds:
+    if (
+        not math.isfinite(duration)
+        or not 0 < duration <= settings.max_video_duration_seconds
+    ):
         raise ValueError("video_duration_limit")
+    if stream.get("nb_frames") not in (None, "N/A"):
+        frames = int(stream["nb_frames"])
+    else:
+        fps = Fraction(stream["avg_frame_rate"])
+        frames = max(1, round(duration * fps))
+    if not 0 < frames <= settings.max_video_frames:
+        raise ValueError("video_frame_limit")
+    # Full-rate MJPEG intermediates can be much larger than a camera archive.
+    sample_cap = min(
+        settings.max_sampled_frames, settings.max_decoded_bytes // (width * height * 3)
+    )
+    if sample_cap < 1:
+        raise ValueError("decode_resource_limit")
+    sampled = frames > sample_cap
+    filters = []
+    if sampled:
+        rate = min(sample_rate, sample_cap / duration)
+        filters = ["-vf", f"fps={rate:.10f}:round=up"]
     output = str(Path(directory) / "sanitized.avi")
     with open(path, "rb") as source:
         subprocess.run(
@@ -68,6 +103,8 @@ def normalize_video(path: str, directory: str) -> str:
                 "error",
                 "-protocol_whitelist",
                 "cache,pipe",
+                "-read_ahead_limit",
+                "-1",
                 "-threads",
                 "1",
                 "-i",
@@ -78,9 +115,10 @@ def normalize_video(path: str, directory: str) -> str:
                 "-sn",
                 "-dn",
                 "-t",
-                str(settings.max_video_duration_seconds + 1),
+                str(duration),
+                *filters,
                 "-frames:v",
-                str(settings.max_video_frames + 1),
+                str(sample_cap if sampled else settings.max_video_frames + 1),
                 "-c:v",
                 "mjpeg",
                 "-q:v",
@@ -96,4 +134,4 @@ def normalize_video(path: str, directory: str) -> str:
             timeout=settings.job_timeout_seconds,
             check=True,
         )
-    return output
+    return NormalizedVideo(output, duration, frames, sampled)

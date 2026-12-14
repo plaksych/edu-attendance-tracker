@@ -37,9 +37,9 @@ Backend проверяет расширение/MIME, размер, содерж
 
 | Настройка API | Default |
 | --- | --- |
-| RECOGNITION_UPLOAD_MAX_SIZE_MB | 100 MiB; body limit имеет отдельный запас 1 MiB |
+| RECOGNITION_UPLOAD_MAX_SIZE_MB | 250 МиБ на файл; для multipart-запроса оставлен запас 1 МиБ |
 | UPLOAD_MAX_PIXELS | 16 000 000 |
-| UPLOAD_MAX_DURATION_SECONDS | 120 секунд |
+| UPLOAD_MAX_DURATION_SECONDS | 1200 секунд (20 минут) |
 | UPLOAD_MAX_VIDEO_DIMENSION | 3840 пикселей |
 | UPLOAD_PROBE_TIMEOUT_SECONDS | 10 секунд |
 | sample_rate_fps | 1; диапазон 0.1–10 |

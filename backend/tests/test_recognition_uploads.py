@@ -2,6 +2,7 @@ from io import BytesIO
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
+from tempfile import TemporaryFile
 from PIL import Image
 
 from starlette.datastructures import Headers, UploadFile
@@ -19,6 +20,19 @@ def upload(filename: str, content_type: str, body: bytes = b"data") -> UploadFil
 
 
 class RecognitionUploadValidationTests(unittest.TestCase):
+    def test_250_mib_boundary(self):
+        limit = 250 * 1024**2
+        with (
+            TemporaryFile() as stream,
+            patch("app.services.recognition_uploads.validate_video"),
+        ):
+            file = UploadFile(file=stream, filename="lecture.mp4")
+            stream.truncate(limit)
+            self.assertEqual(describe_upload(file).size_bytes, limit)
+            stream.truncate(limit + 1)
+            with self.assertRaisesRegex(RecognitionUploadError, "250"):
+                describe_upload(file)
+
     def test_accepts_image_by_extension_and_content_type(self) -> None:
         stream = BytesIO()
         Image.new("RGB", (8, 8)).save(stream, "PNG")
