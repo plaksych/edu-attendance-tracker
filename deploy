@@ -15,6 +15,8 @@ usage() {
   ./deploy --preview stop
   ./deploy camera-network --cidrs 10.1.2.3/32
   ./deploy camera                         # RTSP и привязка к аудитории
+  ./deploy camera --room 1-414 --allow-hosts  # один скрытый запрос RTSP
+  ./deploy camera-import --file /root/pilot-cameras.json --allow-hosts
   ./deploy debug                          # проверочный JPEG
   ./deploy calibrate --count N            # сравнение с ручным подсчётом
   ./deploy verify-recognition --upload-id N  # проверить результат и медиа через HTTPS
@@ -87,7 +89,7 @@ fi
 action=${1:-help}
 case "$action" in
   help|-h|--help) usage; exit 0 ;;
-  check|prepare|install|camera-network|camera|debug|calibrate|verify-recognition|doctor|status|run|start|stop|admin) shift ;;
+  check|prepare|install|camera-network|camera|camera-import|debug|calibrate|verify-recognition|doctor|status|run|start|stop|admin) shift ;;
   *) usage >&2; exit 2 ;;
 esac
 # Resolve supplied weights relative to the caller, before moving to the clone.

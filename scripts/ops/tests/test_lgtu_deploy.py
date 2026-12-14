@@ -17,6 +17,41 @@ from common import read_env, validate_env
 
 
 class CampusDeploymentTests(unittest.TestCase):
+    def test_camera_inventory_is_private_and_rejects_duplicates(self):
+        import json
+        rows = [dict(room="R1", name="cam-R1", rtsp_url="rtsp://10.1.2.3/stream")]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "pilot.json"
+            path.write_text(json.dumps(rows))
+            path.chmod(0o644)
+            with self.assertRaises(SystemExit):
+                deploy.camera_inventory(path)
+            path.chmod(0o600)
+            self.assertEqual(deploy.camera_inventory(path), rows)
+            path.write_text(json.dumps(rows * 2))
+            with self.assertRaisesRegex(SystemExit, "повторяется"):
+                deploy.camera_inventory(path)
+
+    def test_camera_import_adds_only_missing_hosts_with_consent(self):
+        env = {"CAMERA_ALLOWED_CIDRS": "10.1.2.0/24"}
+        rows = [dict(rtsp_url="rtsp://10.1.2.3/a"), dict(rtsp_url="rtsp://10.2.2.4/a")]
+        dc = Mock()
+        with patch.object(deploy, "camera_network") as update, patch.object(deploy, "setup_ops", return_value=(env, dc)), patch.object(deploy, "inspect_release"):
+            with self.assertRaisesRegex(SystemExit, "--allow-hosts"):
+                deploy.enable_camera_hosts(env, dc, rows, False)
+            update.assert_not_called()
+            deploy.enable_camera_hosts(env, dc, rows, True)
+            update.assert_called_once_with(env, dc, "10.1.2.0/24,10.2.2.4/32")
+
+    def test_failed_snapshot_never_registers_camera(self):
+        dc, call = Mock(), Mock()
+        from contextlib import nullcontext
+        rows = [dict(room="R1", name="cam-R1", rtsp_url="rtsp://10.1.2.3/stream")]
+        with patch.object(deploy, "enable_camera_hosts", return_value=({}, dc)), patch.object(deploy, "login", return_value=nullcontext(call)), patch.object(deploy, "camera_snapshot", side_effect=SystemExit("no frame")), patch("builtins.print"):
+            with self.assertRaisesRegex(SystemExit, "no frame"):
+                deploy.commission_cameras({}, dc, rows, False)
+            call.assert_not_called()
+
     def test_verify_recognition_checks_both_signed_ranges_and_model(self):
         env = fixture()
         prefix = f"/_media/{env['MINIO_BUCKET']}/"
