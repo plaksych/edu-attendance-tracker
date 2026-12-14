@@ -1,10 +1,24 @@
 from ipaddress import ip_address, ip_network
 from urllib.parse import urlsplit
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
 
 from app.core.config import settings
+
+
+def matches_camera_url(stored: str, requested: str) -> bool:
+    if not stored.startswith("encrypted:"):
+        return False
+    try:
+        return (
+            Fernet(settings.camera_encryption_key.encode()).decrypt(
+                stored.removeprefix("encrypted:").encode()
+            )
+            == requested.encode()
+        )
+    except (InvalidToken, ValueError):
+        return False
 
 
 def protect_camera_url(url: str) -> str:

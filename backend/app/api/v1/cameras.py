@@ -6,11 +6,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession, selectinload
 
 from app.core.database import get_db
-from app.core.camera_security import protect_camera_url
+from app.core.camera_security import matches_camera_url, protect_camera_url
 from app.models import Camera, CameraCapture, CameraRole, Classroom, ClassroomCamera
 from app.models.enums import CameraAggregationMode
 from app.schemas.cameras import (
     CameraCreate,
+    CameraCommission,
     CameraRead,
     CameraUpdate,
     ClassroomCameraAssign,
@@ -80,6 +81,68 @@ def create_camera(payload: CameraCreate, db: DbSession = Depends(get_db)):
             status.HTTP_409_CONFLICT, "Камера с таким именем уже существует"
         ) from None
     camera = db.scalars(_cameras_query().where(Camera.id == camera.id)).unique().one()
+    return _camera_read(camera)
+
+
+@router.post(
+    "/cameras/commission",
+    response_model=CameraRead,
+    summary="Зарегистрировать основную камеру и привязать её к аудитории",
+    responses={
+        409: {"description": "Имя или аудитория уже заняты другой конфигурацией"}
+    },
+)
+def commission_camera(payload: CameraCommission, db: DbSession = Depends(get_db)):
+    protected = protect_camera_url(payload.rtsp_url)
+    room = db.scalar(
+        select(Classroom)
+        .where(Classroom.number == payload.classroom_number)
+        .with_for_update()
+    )
+    existing = db.scalar(_cameras_query().where(Camera.name == payload.name))
+    if existing is not None:
+        links = existing.classroom_links
+        if (
+            room
+            and len(links) == 1
+            and links[0].classroom_id == room.id
+            and links[0].role == CameraRole.primary
+            and existing.enabled == payload.enabled
+            and existing.capture_group == payload.capture_group
+            and matches_camera_url(existing.rtsp_url, payload.rtsp_url)
+        ):
+            return _camera_read(existing)
+        raise HTTPException(
+            409, "Имя камеры занято другой конфигурацией; изменения не внесены"
+        )
+    if room and (
+        room.camera_links or room.aggregation_mode != CameraAggregationMode.single
+    ):
+        raise HTTPException(
+            409,
+            "У аудитории уже настроен набор камер; используйте редактирование аудитории",
+        )
+    try:
+        if room is None:
+            room = Classroom(number=payload.classroom_number)
+            db.add(room)
+        camera = Camera(
+            name=payload.name,
+            rtsp_url=protected,
+            enabled=payload.enabled,
+            capture_group=payload.capture_group,
+        )
+        db.add(
+            ClassroomCamera(
+                camera=camera, classroom=room, role=CameraRole.primary, priority=1
+            )
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            409, "Конфигурация изменилась одновременно; повторите регистрацию"
+        ) from None
     return _camera_read(camera)
 
 
@@ -166,7 +229,7 @@ def assign_classroom_cameras(
     payload: list[ClassroomCameraAssign],
     db: DbSession = Depends(get_db),
 ):
-    classroom = db.get(Classroom, classroom_id)
+    classroom = db.get(Classroom, classroom_id, with_for_update=True)
     if classroom is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Аудитория не найдена")
 
