@@ -38,6 +38,7 @@ BACKEND_APPEND = {
     "audit_events",
     "recognition_corrections",
     "measurement_result_sources",
+    "unscheduled_lessons",
 }
 BACKEND_READ = {"alembic_version", "detection_snapshots"}
 KNOWN_TABLES = BACKEND_CRUD | BACKEND_APPEND | BACKEND_READ

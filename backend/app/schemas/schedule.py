@@ -54,11 +54,23 @@ class ScheduleCreate(BaseModel):
         description="Тип занятия из расписания: лек., пр., лаб.",
         examples=["лек."],
     )
+    on_date: Date | None = None
+    week_phase: int | None = Field(default=None, ge=1, le=4)
 
     @model_validator(mode="after")
     def check_time_range(self) -> "ScheduleCreate":
         if self.ends_at <= self.starts_at:
             raise ValueError("ends_at должно быть позже starts_at")
+        if self.on_date is not None and (
+            self.on_date.isoweekday() != self.weekday or self.week_phase is not None
+        ):
+            raise ValueError(
+                "Дата должна соответствовать дню недели и не иметь фазы недели"
+            )
+        if self.week_phase is not None and self.week_type != (
+            WeekType.white if self.week_phase % 2 else WeekType.green
+        ):
+            raise ValueError("Фаза недели должна соответствовать её цвету")
         return self
 
 
@@ -70,6 +82,8 @@ class ScheduleRead(BaseModel):
     starts_at: time
     ends_at: time
     week_type: WeekType
+    on_date: Date | None = None
+    week_phase: int | None = None
     lesson_type: str | None
     group: GroupRead
     teacher: TeacherRead | None
@@ -82,10 +96,30 @@ class ScheduleImportResult(BaseModel):
         description="Количество созданных записей расписания", examples=[42]
     )
     skipped: int = Field(description="Количество пропущенных дублей", examples=[3])
+    unscheduled: int | None = None
     errors: list[str] = Field(
         description="Ошибки по строкам или ячейкам, которые не удалось импортировать",
         examples=[["Строка 8: не указана дисциплина"]],
     )
+
+
+class UnscheduledLessonData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    group: str = Field(min_length=1, max_length=50)
+    discipline: str = Field(min_length=1, max_length=300)
+    teacher: str | None = Field(default=None, max_length=200)
+    classroom: str | None = Field(default=None, max_length=50)
+    lesson_type: str | None = Field(default=None, max_length=20)
+    starts_at: time | None = None
+    on_date: Date | None = None
+    weekday: int | None = Field(default=None, ge=1, le=7)
+    week_label: str | None = Field(default=None, max_length=60)
+    source_row: int
+
+
+class UnscheduledLessonRead(UnscheduledLessonData):
+    id: int
 
 
 class WeekTypeRead(BaseModel):

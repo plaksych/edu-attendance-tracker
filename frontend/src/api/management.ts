@@ -1,6 +1,6 @@
 import { json, request, requestResponse } from './http'
 import type { Role } from '../auth/permissions'
-import type { ImportResult } from './types'
+import type { ImportResult, UnscheduledLesson } from './types'
 import { importPreview, recognitionHistory, upload, type Wire } from './normalize'
 
 export interface Capabilities {
@@ -16,6 +16,7 @@ export const managementApi = {
   exportStats: async (params: { date_from: string; date_to: string; group_id: string }) => (await requestResponse(`/stats/export.csv?${new URLSearchParams(params)}`)).blob(),
   previewSchedule: (file: File) => { const body = new FormData(); body.append('file', file); return request<Wire['ImportPreviewRead']>('/schedule/import/preview', { method: 'POST', body }).then(importPreview) },
   confirmSchedule: (id: string) => request<ImportResult>(`/schedule/import/${encodeURIComponent(id)}/confirm`, { method: 'POST' }),
+  unscheduledSchedule: () => request<UnscheduledLesson[]>('/schedule/unscheduled'),
   history: (id: number) => request<Wire['RecognitionHistoryRead']>(`/recognition/uploads/${id}/history`).then(recognitionHistory),
   correct: (id: number, body: { people_count: number; reason: string }) => request<Wire['CorrectionCreated']>(`/recognition/uploads/${id}/corrections`, json('POST', body)),
   capabilities: (): Promise<Capabilities> => request<Wire['RecognitionCapabilities']>('/recognition/capabilities'),

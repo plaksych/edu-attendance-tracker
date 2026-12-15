@@ -1424,6 +1424,36 @@
         }
       }
     },
+    "/api/v1/schedule/unscheduled": {
+      "get": {
+        "tags": [
+          "Расписание"
+        ],
+        "summary": "List Unscheduled",
+        "operationId": "list_unscheduled_api_v1_schedule_unscheduled_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnscheduledLessonRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Unscheduled Api V1 Schedule Unscheduled Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/schedule/calendar": {
       "get": {
         "tags": [
@@ -1712,7 +1742,7 @@
           "Расписание"
         ],
         "summary": "Скачать Excel-шаблон расписания",
-        "description": "Возвращает построчный `.xlsx`-шаблон для загрузки расписания через `/schedule/import`.",
+        "description": "Возвращает построчный `.xlsx`-шаблон для загрузки расписания через `/schedule/import/preview`.",
         "operationId": "download_template_api_v1_schedule_template_get",
         "responses": {
           "200": {
@@ -1737,8 +1767,8 @@
         "tags": [
           "Расписание"
         ],
-        "summary": "Импортировать расписание из Excel",
-        "description": "Принимает `.xlsx` и автоматически определяет формат: институтская сетка или простой построчный шаблон. Создаёт недостающие справочники и записи расписания.",
+        "summary": "Прямой импорт расписания из Excel",
+        "description": "Используйте предпросмотр импорта и его подтверждение.",
         "operationId": "import_schedule_api_v1_schedule_import_post",
         "requestBody": {
           "content": {
@@ -1761,8 +1791,8 @@
               }
             }
           },
-          "400": {
-            "description": "Файл не является `.xlsx` или содержит некорректные данные"
+          "409": {
+            "description": "Импорт требует подтверждения предпросмотра"
           },
           "422": {
             "description": "Validation Error",
@@ -1775,6 +1805,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "APIKeyCookie": []
@@ -1788,6 +1819,7 @@
           "Расписание"
         ],
         "summary": "Preview Import",
+        "description": "Принимает книги Excel `.xls` и `.xlsx` с построчным расписанием или институтской сеткой. В выгрузке семестра учитывает разовые даты, четырёхнедельный цикл, параллельные пары и занятия без времени.",
         "operationId": "preview_import_api_v1_schedule_import_preview_post",
         "requestBody": {
           "content": {
@@ -4154,6 +4186,28 @@
             },
             "type": "array",
             "title": "Rows"
+          },
+          "excluded": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Excluded"
+          },
+          "unscheduled": {
+            "type": "integer",
+            "title": "Unscheduled",
+            "default": 0
+          },
+          "overlapping_rows": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Overlapping Rows"
           }
         },
         "type": "object",
@@ -4228,13 +4282,39 @@
           "lesson_type": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 20
               },
               {
                 "type": "null"
               }
             ],
             "title": "Lesson Type"
+          },
+          "on_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Date"
+          },
+          "week_phase": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4,
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week Phase"
           }
         },
         "type": "object",
@@ -5280,6 +5360,31 @@
             "examples": [
               "лек."
             ]
+          },
+          "on_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Date"
+          },
+          "week_phase": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4,
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week Phase"
           }
         },
         "type": "object",
@@ -5320,6 +5425,17 @@
             "examples": [
               3
             ]
+          },
+          "unscheduled": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unscheduled"
           },
           "errors": {
             "items": {
@@ -5365,6 +5481,29 @@
           },
           "week_type": {
             "$ref": "#/components/schemas/WeekType"
+          },
+          "on_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Date"
+          },
+          "week_phase": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week Phase"
           },
           "lesson_type": {
             "anyOf": [
@@ -5860,6 +5999,123 @@
           "expected"
         ],
         "title": "TimelinePoint"
+      },
+      "UnscheduledLessonRead": {
+        "properties": {
+          "group": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Group"
+          },
+          "discipline": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Discipline"
+          },
+          "teacher": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teacher"
+          },
+          "classroom": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classroom"
+          },
+          "lesson_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lesson Type"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "on_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Date"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 7,
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday"
+          },
+          "week_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week Label"
+          },
+          "source_row": {
+            "type": "integer",
+            "title": "Source Row"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group",
+          "discipline",
+          "source_row",
+          "id"
+        ],
+        "title": "UnscheduledLessonRead"
       },
       "UserInput": {
         "properties": {

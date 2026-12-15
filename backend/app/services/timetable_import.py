@@ -14,6 +14,7 @@
 
 import logging
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import time
 from typing import BinaryIO
@@ -54,14 +55,19 @@ def looks_like_timetable(file: BinaryIO) -> bool:
     file.seek(0)
     wb = load_workbook(file, read_only=True, data_only=True)
     try:
-        ws = wb[wb.sheetnames[0]]
-        for row in ws.iter_rows(min_row=1, max_row=5, max_col=3, values_only=True):
-            if any(c and str(c).strip().lower().startswith("день недели") for c in row):
-                return True
-        return False
+        return has_timetable_header(wb.worksheets[0])
     finally:
         wb.close()
         file.seek(0)
+
+
+def has_timetable_header(sheet: Worksheet) -> bool:
+    rows = sheet.iter_rows(min_row=1, max_row=5, max_col=3, values_only=True)
+    return any(
+        cell and str(cell).strip().lower().startswith("день недели")
+        for row in rows
+        for cell in row
+    )
 
 
 @dataclass
@@ -145,7 +151,7 @@ def _group_columns(sheet: _Sheet, header_row: int) -> list[tuple[str, int, int]]
     return result
 
 
-def _parse_time_range(text: str) -> tuple[time, time] | None:
+def parse_time_range(text: str) -> tuple[time, time] | None:
     match = TIME_RE.search(text)
     if not match:
         return None
@@ -194,7 +200,7 @@ def _slot_row_spans(sheet: _Sheet, header_row: int) -> list[tuple[int, int, int]
             elif not day_text.startswith("день недели"):
                 # Колонтитул («Места осуществления…», подписи) — конец данных
                 break
-        if weekday and _parse_time_range(sheet.text(row, 2)):
+        if weekday and parse_time_range(sheet.text(row, 2)):
             top, bottom = sheet.cell_rows(row, 2)
             if top == row:
                 spans.append((top, bottom, weekday))
@@ -206,12 +212,20 @@ def _slot_row_spans(sheet: _Sheet, header_row: int) -> list[tuple[int, int, int]
 
 def parse_workbook(file: BinaryIO) -> tuple[list[ParsedLesson], list[str]]:
     wb = load_workbook(file, data_only=True)
+    try:
+        return parse_sheets(wb.worksheets)
+    finally:
+        wb.close()
+
+
+def parse_sheets(sheets: Iterable[Worksheet]) -> tuple[list[ParsedLesson], list[str]]:
     lessons: list[ParsedLesson] = []
     errors: list[str] = []
     course = 1
 
-    for sheet_name in wb.sheetnames:
-        sheet = _Sheet(wb[sheet_name])
+    for worksheet in sheets:
+        sheet_name = worksheet.title
+        sheet = _Sheet(worksheet)
         header_row = _find_header_row(sheet)
         if header_row is None:
             errors.append(f"{sheet_name}: не найдена строка заголовка, лист пропущен")
@@ -230,7 +244,7 @@ def parse_workbook(file: BinaryIO) -> tuple[list[ParsedLesson], list[str]]:
             continue
 
         for slot_top, slot_bottom, weekday in _slot_row_spans(sheet, header_row):
-            time_range = _parse_time_range(sheet.text(slot_top, 2))
+            time_range = parse_time_range(sheet.text(slot_top, 2))
             if time_range is None:
                 continue
             starts_at, ends_at = time_range

@@ -60,6 +60,8 @@ export interface ScheduleItem {
   starts_at: string
   ends_at: string
   week_type: WeekType
+  on_date?: string | null
+  week_phase?: number | null
   lesson_type: string | null
   group: Group
   teacher: Teacher | null
@@ -281,12 +283,28 @@ export interface ImportResult {
   created: number
   skipped: number
   errors: string[]
+  unscheduled?: number | null
 }
 
 export interface ImportPreview extends ImportResult {
   preview_id: string
   expires_at: string
-  rows: { group: string; discipline: string; teacher: string | null; classroom: string | null; weekday: number; starts_at: string; ends_at: string; week_type: string; lesson_type: string | null }[]
+  excluded?: Record<string, number[]>
+  overlapping_rows?: number[]
+  rows: { group: string; discipline: string; teacher: string | null; classroom: string | null; weekday: number; starts_at: string; ends_at: string; week_type: string; lesson_type: string | null; on_date?: string | null; week_phase?: number | null }[]
+}
+export interface UnscheduledLesson {
+  id: number
+  group: string
+  discipline: string
+  teacher?: string | null
+  classroom?: string | null
+  lesson_type?: string | null
+  starts_at?: string | null
+  on_date?: string | null
+  weekday?: number | null
+  week_label?: string | null
+  source_row: number
 }
 export interface RecognitionHistory {
   jobs: RecognitionUploadJob[]

@@ -64,7 +64,6 @@ def test_0010_backfills_available_links_without_fabricating_old_result_sources()
             """)
             )
         alembic("upgrade", "0010")
-        alembic("check")
         with engine.connect() as connection:
             connection.execute(text(f"SET search_path TO {schema}"))
             assert connection.execute(
@@ -97,6 +96,8 @@ def test_0010_backfills_available_links_without_fabricating_old_result_sources()
                 connection.scalar(text("SELECT version_num FROM alembic_version"))
                 == "0010"
             )
+        alembic("upgrade", "head")
+        alembic("check")
     finally:
         with engine.begin() as connection:
             connection.execute(text(f"DROP SCHEMA {schema} CASCADE"))

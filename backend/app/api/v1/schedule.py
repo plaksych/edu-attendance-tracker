@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 import json
+from pathlib import PurePath
 from uuid import uuid4
 
 from fastapi import (
@@ -20,11 +21,12 @@ from sqlalchemy.orm import Session as DbSession, joinedload
 from pydantic import BaseModel, Field
 
 from app.core.database import get_db
-from app.models import CalendarException, Schedule, Session
+from app.models import CalendarException, Schedule, Session, UnscheduledLesson
 from app.schemas.schedule import (
     ScheduleCreate,
     ScheduleImportResult,
     ScheduleRead,
+    UnscheduledLessonRead,
     WeekTypeRead,
 )
 from app.services import schedule_import
@@ -56,6 +58,18 @@ class ImportPreviewRead(BaseModel):
     skipped: int
     errors: list[str]
     rows: list[import_preview.Lesson]
+    excluded: dict[str, list[int]] = Field(default_factory=dict)
+    unscheduled: int = 0
+    overlapping_rows: list[int] = Field(default_factory=list)
+
+
+@router.get("/unscheduled", response_model=list[UnscheduledLessonRead])
+def list_unscheduled(db: DbSession = Depends(get_db)):
+    return db.scalars(
+        select(UnscheduledLesson).order_by(
+            UnscheduledLesson.group, UnscheduledLesson.discipline, UnscheduledLesson.id
+        )
+    ).all()
 
 
 @router.get("/calendar", response_model=list[CalendarRead])
@@ -141,30 +155,13 @@ def create_schedule_item(payload: ScheduleCreate, db: DbSession = Depends(get_db
     db.add(item)
     try:
         db.flush()
-        lesson = import_preview.as_lesson(item)
-        # Compare against other entries before committing a manual insert.
-        db.expunge(item)
-        existing = db.scalars(select(Schedule).where(Schedule.id != item.id)).all()
-        for other in existing:
-            candidate = import_preview.as_lesson(other)
-            if (
-                lesson.weekday == candidate.weekday
-                and lesson.starts_at < candidate.ends_at
-                and candidate.starts_at < lesson.ends_at
-                and (
-                    lesson.week_type == candidate.week_type
-                    or "every" in {lesson.week_type, candidate.week_type}
-                )
-                and (
-                    lesson.group == candidate.group
-                    or (lesson.teacher and lesson.teacher == candidate.teacher)
-                    or (lesson.classroom and lesson.classroom == candidate.classroom)
-                )
-            ):
-                raise HTTPException(
-                    409, "Пересечение расписания группы, преподавателя или аудитории"
-                )
-        db.add(item)
+        _, skipped, conflicts = import_preview.conflicts(
+            db, [import_preview.as_lesson(item)], exclude_schedule_id=item.id
+        )
+        if skipped or conflicts:
+            raise HTTPException(
+                409, "Пересечение расписания группы, преподавателя или аудитории"
+            )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -215,7 +212,7 @@ def delete_schedule_item(item_id: int, db: DbSession = Depends(get_db)):
 @router.get(
     "/template",
     summary="Скачать Excel-шаблон расписания",
-    description="Возвращает построчный `.xlsx`-шаблон для загрузки расписания через `/schedule/import`.",
+    description="Возвращает построчный `.xlsx`-шаблон для загрузки расписания через `/schedule/import/preview`.",
     responses={
         200: {
             "description": "Excel-файл с шаблоном расписания",
@@ -236,44 +233,59 @@ def download_template():
 @router.post(
     "/import",
     response_model=ScheduleImportResult,
-    summary="Импортировать расписание из Excel",
-    description=(
-        "Принимает `.xlsx` и автоматически определяет формат: институтская сетка "
-        "или простой построчный шаблон. Создаёт недостающие справочники и записи расписания."
-    ),
+    summary="Прямой импорт расписания из Excel",
+    description="Используйте предпросмотр импорта и его подтверждение.",
+    deprecated=True,
     responses={
-        400: {
-            "description": "Файл не является `.xlsx` или содержит некорректные данные"
-        },
+        409: {"description": "Импорт требует подтверждения предпросмотра"},
     },
 )
 def import_schedule(file: UploadFile = File(...), db: DbSession = Depends(get_db)):
-    """Импорт расписания из .xlsx.
-
-    Формат определяется автоматически: институтская сетка (группы по колонкам,
-    белая/зелёная неделя) или простой построчный шаблон.
-    """
     raise HTTPException(
         409, "Используйте /schedule/import/preview и подтверждение предпросмотра"
     )
 
 
-@router.post("/import/preview", response_model=ImportPreviewRead)
+@router.post(
+    "/import/preview",
+    response_model=ImportPreviewRead,
+    description=(
+        "Принимает книги Excel `.xls` и `.xlsx` с построчным расписанием "
+        "или институтской сеткой. В выгрузке семестра учитывает разовые даты, "
+        "четырёхнедельный цикл, параллельные пары и занятия без времени."
+    ),
+)
 def preview_import(
     request: Request, file: UploadFile = File(...), db: DbSession = Depends(get_db)
 ):
-    if not file.filename or not file.filename.lower().endswith(".xlsx"):
-        raise HTTPException(422, "Ожидается XLSX")
+    suffix = PurePath(file.filename or "").suffix.lower()
+    if suffix not in {".xls", ".xlsx"}:
+        raise HTTPException(422, "Ожидается файл Excel (.xls или .xlsx)")
     try:
-        lessons, errors = import_preview.parse(file.file)
-        accepted, skipped, conflicts = import_preview.conflicts(db, lessons)
+        parsed = import_preview.parse(file.file, suffix=suffix)
+        from_export = parsed.source_rows is not None
+        if not from_export:
+            lessons = parsed.lessons
+            accepted, skipped, conflicts = import_preview.conflicts(db, lessons)
+            errors = parsed.errors + conflicts
+            excluded, skipped_at_preview = {}, 0
+            unscheduled, overlapping_rows = [], []
+        else:
+            accepted, unscheduled, excluded, overlapping_rows = (
+                import_preview.select_export_lessons(db, parsed)
+            )
+            skipped = len(excluded.get("Дубликаты", ()))
+            lessons, errors, skipped_at_preview = accepted, parsed.errors, skipped
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
-    errors += conflicts
+    rows = [lesson.model_dump(mode="json") for lesson in lessons]
     content = json.dumps(
         {
-            "lessons": [lesson.model_dump(mode="json") for lesson in lessons],
+            "lessons": rows,
             "errors": errors,
+            "skipped_at_preview": skipped_at_preview,
+            "from_export": from_export,
+            "unscheduled": [entry.model_dump(mode="json") for entry in unscheduled],
         },
         ensure_ascii=True,
     )
@@ -292,11 +304,18 @@ def preview_import(
         "created": len(accepted),
         "skipped": skipped,
         "errors": errors,
-        "rows": [lesson.model_dump(mode="json") for lesson in lessons],
+        "rows": rows,
+        "excluded": excluded,
+        "unscheduled": len(unscheduled),
+        "overlapping_rows": overlapping_rows,
     }
 
 
-@router.post("/import/{preview_id}/confirm", response_model=ScheduleImportResult)
+@router.post(
+    "/import/{preview_id}/confirm",
+    response_model=ScheduleImportResult,
+    response_model_exclude_none=True,
+)
 def confirm_import(preview_id: str, request: Request, db: DbSession = Depends(get_db)):
     import_preview.lock_schedule(db)
     preview = db.scalar(
@@ -310,12 +329,30 @@ def confirm_import(preview_id: str, request: Request, db: DbSession = Depends(ge
     if not preview:
         raise HTTPException(404, "Предпросмотр не найден")
     data = json.loads(preview.content)
+    skipped_at_preview = data.get("skipped_at_preview", 0)
     if preview.confirmed:
-        return ScheduleImportResult(created=0, skipped=len(data["lessons"]), errors=[])
+        return ScheduleImportResult(
+            created=0,
+            skipped=len(data["lessons"])
+            + len(data.get("unscheduled", ()))
+            + skipped_at_preview,
+            errors=[],
+        )
     if utc(preview.expires_at) <= datetime.now(timezone.utc):
         raise HTTPException(409, "Предпросмотр истёк; загрузите файл повторно")
     lessons = [import_preview.Lesson.model_validate(row) for row in data["lessons"]]
-    accepted, skipped, errors = import_preview.conflicts(db, lessons)
+    from_export = data.get("from_export", False)
+    unscheduled = []
+    if from_export:
+        accepted = import_preview.new_export_lessons(db, lessons)
+        pending = [
+            import_preview.UnscheduledRow.model_validate(row)
+            for row in data.get("unscheduled", ())
+        ]
+        unscheduled, repeats = import_preview.select_unscheduled(db, pending)
+        skipped, errors = len(lessons) - len(accepted) + len(repeats), []
+    else:
+        accepted, skipped, errors = import_preview.conflicts(db, lessons)
     if data["errors"] or errors:
         raise HTTPException(
             409,
@@ -324,10 +361,16 @@ def confirm_import(preview_id: str, request: Request, db: DbSession = Depends(ge
                 "errors": data["errors"] + errors,
             },
         )
-    created = import_preview.apply(db, accepted)
+    created = import_preview.apply(db, accepted, from_export=from_export)
+    db.add_all(UnscheduledLesson(**entry.model_dump()) for entry in unscheduled)
     preview.confirmed = True
     db.commit()
-    return ScheduleImportResult(created=created, skipped=skipped, errors=[])
+    return ScheduleImportResult(
+        created=created,
+        skipped=skipped + skipped_at_preview,
+        unscheduled=len(unscheduled) or None,
+        errors=[],
+    )
 
 
 @router.get(

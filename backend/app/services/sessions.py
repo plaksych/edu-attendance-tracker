@@ -21,7 +21,7 @@ from app.models import (
     SessionStatus,
     WeekType,
 )
-from app.services.weeks import week_type_for_date
+from app.services.weeks import week_phase_for_date, week_type_for_date
 from app.core.config import settings
 
 
@@ -42,38 +42,57 @@ def ensure_sessions_for_date(db: DbSession, target_date: date) -> None:
     Учитывает чередование недель: берутся пары «каждую неделю»
     плюс пары белой или зелёной недели — по чётности недели даты.
     """
-    if target_date < settings.semester_start or (
-        settings.semester_end and target_date > settings.semester_end
-    ):
-        return
-    exception = db.get(CalendarException, target_date)
-    if exception and not exception.teaching:
-        return
-    weekday = (
-        exception.weekday
-        if exception and exception.weekday
-        else target_date.isoweekday()
+    query = select(Schedule).options(
+        joinedload(Schedule.group), joinedload(Schedule.classroom)
     )
-    week = week_type_for_date(target_date)
-    if exception and exception.week_type:
-        week = WeekType(exception.week_type)
-    schedule_ids = set(
-        db.scalars(
-            select(Schedule.id).where(
-                Schedule.weekday == weekday,
-                Schedule.week_type.in_([WeekType.every, week]),
+    dated = db.scalars(query.where(Schedule.on_date == target_date)).all()
+    schedules = list(dated)
+    in_semester = target_date >= settings.semester_start and (
+        not settings.semester_end or target_date <= settings.semester_end
+    )
+    if in_semester:
+        exception = db.get(CalendarException, target_date)
+        if not exception or exception.teaching:
+            weekday = (
+                exception.weekday
+                if exception and exception.weekday
+                else target_date.isoweekday()
             )
-        ).all()
-    )
-    existing = set(
-        db.scalars(select(Session.schedule_id).where(Session.date == target_date)).all()
-    )
-    missing = schedule_ids - existing
-    if not missing:
+            week = week_type_for_date(target_date)
+            phase = week_phase_for_date(target_date)
+            if exception and exception.week_type:
+                week = WeekType(exception.week_type)
+                if week != WeekType.every:
+                    phase = (1 if week == WeekType.white else 2) + (
+                        2 if phase > 2 else 0
+                    )
+            recurring = db.scalars(
+                query.where(
+                    Schedule.on_date.is_(None),
+                    Schedule.weekday == weekday,
+                    Schedule.week_type.in_([WeekType.every, week]),
+                    (Schedule.week_phase.is_(None)) | (Schedule.week_phase == phase),
+                )
+            )
+            dated_slots = {_session_slot(item) for item in dated}
+            schedules.extend(
+                item for item in recurring if _session_slot(item) not in dated_slots
+            )
+    if not schedules:
         return
+    existing_slots = {
+        _session_slot(schedule)
+        for schedule in db.scalars(
+            select(Schedule).join(Session).where(Session.date == target_date)
+        )
+    }
+    missing = (
+        schedule
+        for schedule in schedules
+        if _session_slot(schedule) not in existing_slots
+    )
     insert = pg_insert if db.bind.dialect.name == "postgresql" else sqlite_insert
-    schedules = db.scalars(select(Schedule).where(Schedule.id.in_(missing))).all()
-    for schedule in schedules:
+    for schedule in missing:
         db.execute(
             insert(Session)
             .values(
@@ -88,7 +107,20 @@ def ensure_sessions_for_date(db: DbSession, target_date: date) -> None:
             )
             .on_conflict_do_nothing(index_elements=["schedule_id", "date"])
         )
+        existing_slots.add(_session_slot(schedule))
     db.commit()
+
+
+def _session_slot(schedule: Schedule):
+    return (
+        schedule.group_id,
+        schedule.discipline_id,
+        schedule.teacher_id,
+        schedule.classroom_id,
+        schedule.starts_at,
+        schedule.ends_at,
+        schedule.lesson_type,
+    )
 
 
 def list_sessions_for_date(db: DbSession, target_date: date) -> list[Session]:

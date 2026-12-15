@@ -18,6 +18,7 @@ from app.models.schedule import (
     Schedule,
     Session,
     SessionStatus,
+    UnscheduledLesson,
     WeekType,
 )
 from app.models.security import (
@@ -63,5 +64,6 @@ __all__ = [
     "Session",
     "SessionStatus",
     "Teacher",
+    "UnscheduledLesson",
     "WeekType",
 ]

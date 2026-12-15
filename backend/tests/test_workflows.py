@@ -1,8 +1,12 @@
+from datetime import date
+from gzip import decompress
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import patch
 
 from openpyxl import Workbook
 from PIL import Image
+import pytest
 from sqlalchemy import select
 
 from test_access import login
@@ -12,8 +16,15 @@ from app.models import (
     RecognitionResult,
     RecognitionUpload,
     Schedule,
+    Session,
 )
+from app.core.config import settings
 from app.services.file_validation import validate_workbook
+from app.services.sessions import ensure_sessions_for_date
+
+
+# Synthetic Excel 97 workbooks generated with xlwt.
+FIXTURES = Path(__file__).with_name("fixtures")
 
 
 def png():
@@ -169,18 +180,25 @@ def test_upload_idempotency_real_decode_scope_and_retry(world):
     assert history["jobs"][0]["status"] == "failed"
 
 
-def test_preview_no_writes_confirm_atomic_replay(world):
+@pytest.mark.parametrize("extension", ("xls", "xlsx"))
+def test_preview_no_writes_confirm_atomic_replay(world, extension):
     client, factory = world
     headers = login(client, "operator")
-    data = workbook([["NEW", "Teacher", "Math", "301", 1, "09:00", "10:30"]])
+    data = (
+        (FIXTURES / "schedule-flat.xls.fixture").read_bytes()
+        if extension == "xls"
+        else workbook([["NEW", "Teacher", "Math", "301", 1, "09:00", "10:30"]])
+    )
     response = client.post(
         "/api/v1/schedule/import/preview",
         headers=headers,
-        files={"file": ("schedule.xlsx", data)},
+        files={"file": (f"schedule.{extension.upper()}", data)},
     )
     assert response.status_code == 200, response.text
     preview = response.json()
     assert preview["created"] == 1 and not preview["errors"]
+    assert preview["rows"][0]["classroom"] == "301"
+    assert preview["rows"][0]["starts_at"] == "09:00:00"
     with factory() as db:
         assert len(db.scalars(select(Schedule)).all()) == 2
     route = f"/api/v1/schedule/import/{preview['preview_id']}/confirm"
@@ -188,6 +206,118 @@ def test_preview_no_writes_confirm_atomic_replay(world):
     assert client.post(route, headers=headers).json()["created"] == 0
     with factory() as db:
         assert len(db.scalars(select(Schedule)).all()) == 3
+
+
+def test_xls_preview_preserves_merged_week_slots(world):
+    client, _ = world
+    response = client.post(
+        "/api/v1/schedule/import/preview",
+        headers=login(client, "operator"),
+        files={
+            "file": ("grid.xls", (FIXTURES / "schedule-grid.xls.fixture").read_bytes())
+        },
+    )
+    assert response.status_code == 200, response.text
+    preview = response.json()
+    assert preview["created"] == 3 and not preview["errors"]
+    assert [
+        (row["week_type"], row["classroom"], row["starts_at"])
+        for row in preview["rows"]
+    ] == [
+        ("every", "301", "09:00:00"),
+        ("white", "302", "09:00:00"),
+        ("green", "303", "09:00:00"),
+    ]
+
+
+def test_xls_preview_rejects_non_excel_data(world):
+    client, _ = world
+    response = client.post(
+        "/api/v1/schedule/import/preview",
+        headers=login(client, "operator"),
+        files={"file": ("invalid.xls", b"invalid Excel file")},
+    )
+    assert response.status_code == 422, response.text
+
+
+def test_large_semester_export_keeps_all_timing_modes_and_skips_reuploads(
+    world, monkeypatch
+):
+    client, factory = world
+    headers = login(client, "operator")
+    data = decompress((FIXTURES / "schedule-export.xls.fixture.gz").read_bytes())
+    response = client.post(
+        "/api/v1/schedule/import/preview",
+        headers=headers,
+        files={"file": ("semester.xls", data)},
+    )
+    assert response.status_code == 200, response.text
+    preview = response.json()
+    assert preview["created"] == 11
+    assert preview["skipped"] == 1
+    assert preview["unscheduled"] == 2
+    assert preview["errors"] == []
+    assert {"NEW-SHARED-A", "NEW-SHARED-B"} <= {row["group"] for row in preview["rows"]}
+    assert (
+        next(row for row in preview["rows"] if row["group"] == "NEW-WEEK")["week_phase"]
+        == 1
+    )
+    dated = [row for row in preview["rows"] if row["group"] == "NEW-DATE"]
+    assert [row["on_date"] for row in dated] == [
+        "2025-11-10",
+        "2025-11-17",
+        "2025-11-17",
+    ]
+    assert all(row["ends_at"] == "10:30:00" for row in dated)
+    assert preview["excluded"] == {"Дубликаты": [8]}
+    assert preview["overlapping_rows"] == [6, 7, 11, 12, 13, 14]
+    with factory() as db:
+        assert len(db.scalars(select(Schedule)).all()) == 2
+    route = f"/api/v1/schedule/import/{preview['preview_id']}/confirm"
+    response = client.post(route, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "created": 11,
+        "skipped": 1,
+        "unscheduled": 2,
+        "errors": [],
+    }
+    pending = client.get("/api/v1/schedule/unscheduled").json()
+    assert {row["source_row"] for row in pending} == {5, 13640}
+    repeated = client.post(
+        "/api/v1/schedule/import/preview",
+        headers=headers,
+        files={"file": ("semester.xls", data)},
+    ).json()
+    assert repeated["created"] == repeated["unscheduled"] == 0
+    assert repeated["skipped"] == 14
+    replay = client.post(
+        f"/api/v1/schedule/import/{repeated['preview_id']}/confirm", headers=headers
+    )
+    assert replay.json() == {"created": 0, "skipped": 14, "errors": []}
+    monkeypatch.setattr(settings, "semester_start", date(2026, 9, 21))
+    monkeypatch.setattr(settings, "semester_end", date(2026, 10, 25))
+    with factory() as db:
+        assert len(db.scalars(select(Schedule)).all()) == 13
+        phase_row = next(
+            item
+            for item in db.scalars(select(Schedule))
+            if item.group.name == "NEW-WEEK"
+        )
+        for day in (date(2025, 11, 17), date(2026, 9, 23), date(2026, 10, 7)):
+            ensure_sessions_for_date(db, day)
+            ensure_sessions_for_date(db, day)
+        assert (
+            len(
+                db.scalars(
+                    select(Session).where(Session.date == date(2025, 11, 17))
+                ).all()
+            )
+            == 2
+        )
+        assert db.scalars(
+            select(Session.date).where(Session.schedule_id == phase_row.id)
+        ).all() == [date(2026, 9, 23)]
 
 
 def test_import_errors_never_partially_commit(world):
@@ -216,8 +346,6 @@ def test_import_errors_never_partially_commit(world):
 
 
 def test_formula_workbook_is_rejected():
-    import pytest
-
     with pytest.raises(ValueError):
         validate_workbook(
             BytesIO(workbook([["=2+2", "T", "D", "R", 1, "9:00", "10:00"]]))

@@ -554,8 +554,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Импортировать расписание из Excel
-         * @description Принимает `.xlsx` и автоматически определяет формат: институтская сетка или простой построчный шаблон. Создаёт недостающие справочники и записи расписания.
+         * Прямой импорт расписания из Excel
+         * @deprecated
+         * @description Используйте предпросмотр импорта и его подтверждение.
          */
         post: operations["import_schedule_api_v1_schedule_import_post"];
         delete?: never;
@@ -590,7 +591,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Preview Import */
+        /**
+         * Preview Import
+         * @description Принимает книги Excel `.xls` и `.xlsx` с построчным расписанием или институтской сеткой. В выгрузке семестра учитывает разовые даты, четырёхнедельный цикл, параллельные пары и занятия без времени.
+         */
         post: operations["preview_import_api_v1_schedule_import_preview_post"];
         delete?: never;
         options?: never;
@@ -607,9 +611,26 @@ export interface paths {
         };
         /**
          * Скачать Excel-шаблон расписания
-         * @description Возвращает построчный `.xlsx`-шаблон для загрузки расписания через `/schedule/import`.
+         * @description Возвращает построчный `.xlsx`-шаблон для загрузки расписания через `/schedule/import/preview`.
          */
         get: operations["download_template_api_v1_schedule_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedule/unscheduled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Unscheduled */
+        get: operations["list_unscheduled_api_v1_schedule_unscheduled_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1644,17 +1665,28 @@ export interface components {
             created: number;
             /** Errors */
             errors: string[];
+            /** Excluded */
+            excluded?: {
+                [key: string]: number[];
+            };
             /**
              * Expires At
              * Format: date-time
              */
             expires_at: string;
+            /** Overlapping Rows */
+            overlapping_rows?: number[];
             /** Preview Id */
             preview_id: string;
             /** Rows */
             rows: components["schemas"]["Lesson"][];
             /** Skipped */
             skipped: number;
+            /**
+             * Unscheduled
+             * @default 0
+             */
+            unscheduled: number;
         };
         /** Lesson */
         Lesson: {
@@ -1671,6 +1703,8 @@ export interface components {
             group: string;
             /** Lesson Type */
             lesson_type?: string | null;
+            /** On Date */
+            on_date?: string | null;
             /**
              * Starts At
              * Format: time
@@ -1678,6 +1712,8 @@ export interface components {
             starts_at: string;
             /** Teacher */
             teacher?: string | null;
+            /** Week Phase */
+            week_phase?: number | null;
             /** @default every */
             week_type: components["schemas"]["WeekType"];
             /** Weekday */
@@ -2094,6 +2130,8 @@ export interface components {
              * @example лек.
              */
             lesson_type?: string | null;
+            /** On Date */
+            on_date?: string | null;
             /**
              * Starts At
              * Format: time
@@ -2107,6 +2145,8 @@ export interface components {
              * @example 1
              */
             teacher_id?: number | null;
+            /** Week Phase */
+            week_phase?: number | null;
             /**
              * @description Тип недели: каждую неделю, белая или зелёная
              * @default every
@@ -2141,6 +2181,8 @@ export interface components {
              * @example 3
              */
             skipped: number;
+            /** Unscheduled */
+            unscheduled?: number | null;
         };
         /** ScheduleRead */
         ScheduleRead: {
@@ -2156,12 +2198,16 @@ export interface components {
             id: number;
             /** Lesson Type */
             lesson_type: string | null;
+            /** On Date */
+            on_date?: string | null;
             /**
              * Starts At
              * Format: time
              */
             starts_at: string;
             teacher: components["schemas"]["TeacherRead"] | null;
+            /** Week Phase */
+            week_phase?: number | null;
             week_type: components["schemas"]["WeekType"];
             /** Weekday */
             weekday: number;
@@ -2373,6 +2419,31 @@ export interface components {
              * @example 28
              */
             expected: number | null;
+        };
+        /** UnscheduledLessonRead */
+        UnscheduledLessonRead: {
+            /** Classroom */
+            classroom?: string | null;
+            /** Discipline */
+            discipline: string;
+            /** Group */
+            group: string;
+            /** Id */
+            id: number;
+            /** Lesson Type */
+            lesson_type?: string | null;
+            /** On Date */
+            on_date?: string | null;
+            /** Source Row */
+            source_row: number;
+            /** Starts At */
+            starts_at?: string | null;
+            /** Teacher */
+            teacher?: string | null;
+            /** Week Label */
+            week_label?: string | null;
+            /** Weekday */
+            weekday?: number | null;
         };
         /** UserInput */
         UserInput: {
@@ -3606,8 +3677,8 @@ export interface operations {
                     "application/json": components["schemas"]["ScheduleImportResult"];
                 };
             };
-            /** @description Файл не является `.xlsx` или содержит некорректные данные */
-            400: {
+            /** @description Импорт требует подтверждения предпросмотра */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3705,6 +3776,26 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+        };
+    };
+    list_unscheduled_api_v1_schedule_unscheduled_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnscheduledLessonRead"][];
                 };
             };
         };

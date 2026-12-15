@@ -6,16 +6,19 @@ if TYPE_CHECKING:
     from app.models.catalog import Classroom
 
 from sqlalchemy import (
+    CheckConstraint,
     Date,
     DateTime,
     Enum,
     ForeignKey,
     Integer,
+    Index,
     SmallInteger,
     String,
     Time,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -60,16 +63,31 @@ class Schedule(Base):
     week_type: Mapped[WeekType] = mapped_column(
         Enum(WeekType, name="week_type"), default=WeekType.every
     )
+    on_date: Mapped[date | None] = mapped_column(Date, index=True)
+    week_phase: Mapped[int | None] = mapped_column(SmallInteger)
+    source_key: Mapped[str | None] = mapped_column(String(64))
     # Вид занятия из расписания: лек. / пр. / лаб.
     lesson_type: Mapped[str | None] = mapped_column(String(20))
 
     __table_args__ = (
-        UniqueConstraint(
+        Index(
+            "uq_schedule_group_slot",
             "group_id",
             "weekday",
             "starts_at",
             "week_type",
-            name="uq_schedule_group_slot",
+            unique=True,
+            postgresql_where=text(
+                "source_key IS NULL AND on_date IS NULL AND week_phase IS NULL"
+            ),
+            sqlite_where=text(
+                "source_key IS NULL AND on_date IS NULL AND week_phase IS NULL"
+            ),
+        ),
+        UniqueConstraint("source_key", name="uq_schedule_source_key"),
+        CheckConstraint(
+            "week_phase IS NULL OR (week_phase BETWEEN 1 AND 4 AND on_date IS NULL)",
+            name="ck_schedule_week_phase",
         ),
     )
 
@@ -114,6 +132,23 @@ class Session(Base):
     attendance: Mapped[Optional["AttendanceRecord"]] = relationship(  # noqa: F821
         back_populates="session", cascade="all, delete-orphan", uselist=False
     )
+
+
+class UnscheduledLesson(Base):
+    __tablename__ = "unscheduled_lessons"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group: Mapped[str] = mapped_column(String(50))
+    discipline: Mapped[str] = mapped_column(String(300))
+    teacher: Mapped[str | None] = mapped_column(String(200))
+    classroom: Mapped[str | None] = mapped_column(String(50))
+    lesson_type: Mapped[str | None] = mapped_column(String(20))
+    starts_at: Mapped[time | None] = mapped_column(Time)
+    on_date: Mapped[date | None] = mapped_column(Date)
+    weekday: Mapped[int | None] = mapped_column(SmallInteger)
+    week_label: Mapped[str | None] = mapped_column(String(60))
+    source_row: Mapped[int] = mapped_column(Integer)
+    source_key: Mapped[str] = mapped_column(String(64), unique=True)
 
 
 class CalendarException(Base):
