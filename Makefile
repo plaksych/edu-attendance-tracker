@@ -1,11 +1,10 @@
 PYTHON ?= $(if $(wildcard .venv/ops/bin/python),.venv/ops/bin/python,$(if $(wildcard .venv/bin/python),.venv/bin/python,python3))
 ENV_FILE ?=
 OPS_ENV_FILE ?=
-APPROVAL_FILE ?=
 TASK = $(PYTHON) scripts/ops/tasks.py
 MANAGE = $(PYTHON) scripts/ops/manage.py
 
-.PHONY: bootstrap dev lint typecheck test test-integration test-e2e test-inference test-visual build demo-static demo-full-up demo-full-down demo-reset diagrams diagrams-check docs-check prod-config-check ops-check verify audit role-init role-grants test-roles preflight infra-up storage-init migrate deploy rollback smoke backup restore
+.PHONY: bootstrap dev lint typecheck test test-integration test-e2e test-inference test-visual build demo-static demo-full-up demo-full-down demo-reset diagrams diagrams-check docs-check prod-config-check ops-check verify audit role-init role-grants test-roles preflight infra-up storage-init migrate deploy smoke backup restore
 
 bootstrap lint typecheck test test-integration test-e2e test-inference test-visual build demo-static diagrams diagrams-check:
 	$(TASK) $@
@@ -42,8 +41,8 @@ test-roles:
 
 preflight infra-up storage-init migrate smoke:
 	$(MANAGE) $@ --env-file "$(ENV_FILE)"
-deploy rollback:
-	$(MANAGE) $@ --env-file "$(ENV_FILE)" --approval-file "$(APPROVAL_FILE)"
+deploy:
+	./deploy update
 backup:
 	$(PYTHON) scripts/ops/data.py backup --env-file "$(OPS_ENV_FILE)" --config-file "$(ENV_FILE)" --quiesced --evidence "$(EVIDENCE)"
 restore:

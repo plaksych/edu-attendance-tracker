@@ -20,8 +20,31 @@ class RecordingError(Exception):
     """Не удалось записать ролик с источника."""
 
 
+# The OS exposes argv in process listings. Pass a single input through stdin.
+INPUT_ARGS = [
+    "-protocol_whitelist",
+    "pipe,rtsp,tcp,rtp",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    "pipe:0",
+]
+
+
+def camera_input(source_url: str) -> bytes:
+    if not source_url.startswith("rtsp://") or any(
+        c.isspace() or ord(c) < 32 or c in "'\\" for c in source_url
+    ):
+        raise RecordingError("invalid_rtsp_input")
+    return (
+        f"ffconcat version 1.0\nfile '{source_url}'\n"
+        "option rtsp_transport tcp\noption timeout 15000000\n"
+    ).encode()
+
+
 def _build_command(
-    source_url: str,
     duration_seconds: int,
     output_path: str,
     transcode: bool,
@@ -34,16 +57,12 @@ def _build_command(
         "-hide_banner",
         "-loglevel",
         "error",
-        "-protocol_whitelist",
-        "rtsp,tcp",
-        "-rw_timeout",
-        "15000000",
         "-threads",
         "1",
+        *INPUT_ARGS,
+        "-t",
+        str(duration_seconds),
     ]
-    if source_url.startswith("rtsp://"):
-        command += ["-rtsp_transport", "tcp"]
-    command += ["-i", source_url, "-t", str(duration_seconds)]
     if transcode:
         command += ["-c:v", "libx264", "-preset", "ultrafast", "-an"]
     else:
@@ -70,16 +89,23 @@ def _attempt(
     cancelled: threading.Event | None = None,
 ) -> str | None:
     """Одна попытка записи; возвращает текст ошибки или None при успехе."""
-    command = _build_command(source_url, duration_seconds, output_path, transcode)
+    payload = camera_input(source_url)
+    command = _build_command(duration_seconds, output_path, transcode)
     process = subprocess.Popen(
         command,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
     deadline = time.monotonic() + timeout_seconds
     try:
+        assert process.stdin is not None
+        try:
+            with process.stdin:
+                process.stdin.write(payload)
+        except BrokenPipeError:
+            return "capture_decoder_failed"
         while process.poll() is None:
             if cancelled is not None and cancelled.is_set():
                 raise RecordingError("capture_cancelled")
@@ -115,7 +141,7 @@ def record_clip(
 
     Первая попытка копирует поток без перекодирования; если она не дала
     валидный файл, выполняется одна повторная попытка с перекодированием
-    в H.264 без звука. Источником может быть RTSP, HTTP или локальный файл.
+    в H.264 без звука. Входной поток передаётся по RTSP/TCP.
     """
     if not 1 <= duration_seconds <= get_settings().max_capture_duration_seconds:
         raise ValueError("capture_duration_limit")

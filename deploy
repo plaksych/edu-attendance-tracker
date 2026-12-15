@@ -7,20 +7,14 @@ usage() {
   ./deploy check
   ./deploy prepare --fetch-model          # проверить локальные веса или скачать
   ./deploy prepare --model-file /path/yolov8n.pt
-  ./deploy install                        # первый запуск
-  ./deploy --preview install               # локальный тест БД, API и фронта
-  ./deploy --preview install --no-admin    # создать администратора позже через admin
-  ./deploy --preview doctor
-  ./deploy --preview run                    # запустить после остановки
-  ./deploy --preview stop
+  ./deploy install [--no-admin]            # первый запуск
+  ./deploy update                         # обновить из локального HEAD
+  ./deploy stop | run | doctor | status
   ./deploy camera-network --cidrs 10.1.2.3/32
   ./deploy camera                         # RTSP и привязка к аудитории
   ./deploy debug                          # проверочный JPEG
   ./deploy calibrate --count N            # сравнение с ручным подсчётом
-  ./deploy doctor | status | run
-prepare создаёт production.env при первом запуске. Для загрузки весов из GitHub
-нужен HTTPS-доступ. Для штатного install нужны внутренний DNS, TLS и допуск.
---preview install собирает локальные образы и сам настраивает HTTPS.
+Установка и обновление собирают локальные образы. HTTPS только на 127.0.0.1:18443.
 Детали: docs/runbooks/release.md
 HELP
 }
@@ -59,7 +53,7 @@ build_preview_images() (
   source=$(mktemp -d)
   trap 'rm -rf -- "$source"' EXIT
   git archive "$rev" | tar -xf - -C "$source"
-  for service in backend frontend recognition minio; do
+  for service in backend frontend recognition capture minio; do
     image="attendance-lgtu-preview/$service:$rev"
     if sudo docker --host unix:///var/run/docker.sock image inspect "$image" >/dev/null 2>&1; then
       continue
@@ -80,18 +74,18 @@ target=()
 sudo_proxy=()
 proxy_build_args=()
 if [[ "${1:-}" == --preview ]]; then
-  target=(--preview)
+  # Compatibility alias for existing campus installations.
   shift
 fi
 action=${1:-help}
 case "$action" in
   help|-h|--help) usage; exit 0 ;;
-  check|prepare|install|camera-network|camera|debug|calibrate|doctor|status|run|start|stop|admin) shift ;;
+  check|prepare|update|install|camera-network|camera|debug|calibrate|doctor|status|run|start|stop|admin) shift ;;
   *) usage >&2; exit 2 ;;
 esac
 # Resolve supplied weights relative to the caller, before moving to the clone.
 case "$action" in
-  prepare|install)
+  prepare|update|install)
     if [[ "$action" == install && "${1:-}" == --no-admin ]]; then
       target+=(--no-admin)
       shift
@@ -117,12 +111,12 @@ if [[ "$action" == check ]]; then
   free -h
   df -h /
   if ! docker compose version 2>/dev/null; then echo 'Docker/Compose будет установлен при install.'; fi
-  echo 'Проверка ОС завершена. Образы, TLS, DNS и допуск проверяются при install.'
+  echo 'Проверка ОС завершена. Образы и TLS проверяются при установке.'
   exit 0
 fi
 case "$action" in
-  prepare|install)
-    if [[ "$action" == install ]]; then configure_install_proxy; fi
+  prepare|update|install)
+    if [[ "$action" != prepare ]]; then configure_install_proxy; fi
     if [[ ! -r "$kit" ]]; then
       temp=$(mktemp -d)
       trap 'rm -f -- "$temp/kit.pyz"; rmdir -- "$temp"' EXIT
@@ -130,7 +124,7 @@ case "$action" in
       sudo install -d -m 0755 /usr/local/lib/attendance-lgtu
       sudo install -m 0644 "$temp/kit.pyz" "$kit"
     fi
-    if [[ "$action" == install && "${target[0]:-}" == --preview ]]; then
+    if [[ "$action" != prepare ]]; then
       build_preview_images
     fi
     sudo "${sudo_proxy[@]}" python3 -I "$kit" "$action" "${target[@]}"

@@ -50,3 +50,16 @@ class CameraSecurityTests(unittest.TestCase):
         first = original_object_key(1, 1, "00000000-0000-0000-0000-000000000001")
         second = original_object_key(1, 2, "00000000-0000-0000-0000-000000000002")
         self.assertNotEqual(first, second)
+
+    def test_ffmpeg_receives_url_only_on_stdin(self):
+        from app.recorder import _build_command, camera_input, RecordingError
+
+        url = "rtsp://operator:secret@192.168.8.3/stream"
+        for transcode in (False, True):
+            command = _build_command(5, "/tmp/test.mp4", transcode)
+            self.assertNotIn("secret", " ".join(command))
+            self.assertIn("pipe:0", command)
+        self.assertIn(url.encode(), camera_input(url))
+        for suffix in ("\nfile other", "\r", "\x00", "'", "\\"):
+            with self.assertRaises(RecordingError):
+                camera_input(url + suffix)

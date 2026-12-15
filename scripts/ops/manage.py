@@ -70,8 +70,6 @@ def main():
             "infra-up",
             "storage-init",
             "migrate",
-            "deploy",
-            "rollback",
             "smoke",
             "demo-up",
             "demo-down",
@@ -79,9 +77,6 @@ def main():
         ],
     )
     parser.add_argument("--env-file", required=True)
-    parser.add_argument(
-        "--approval-file", help="Reviewed JSON release evidence, not an approval bypass"
-    )
     args = parser.parse_args()
     env = read_env(args.env_file)
     local = args.action in {"demo-up", "demo-down", "dev"}
@@ -131,30 +126,7 @@ def main():
         )
         return
     confirm(args.action, env["COMPOSE_PROJECT_NAME"])
-    if args.action in {"deploy", "rollback"}:
-        require(args.approval_file, "Release approval/evidence file is required")
-        evidence = json.loads(Path(args.approval_file).read_text())
-        for key in (
-            "reviewer",
-            "ci_run",
-            "backup_snapshot",
-            "restore_evidence",
-            "revision",
-        ):
-            require(evidence.get(key), f"Missing reviewed {key}")
-        require(
-            evidence.get("schema_compatible") is True,
-            "Schema compatibility not approved",
-        )
-        require(
-            evidence.get("images")
-            == {name: service["image"] for name, service in config["services"].items()},
-            "Approved image set differs from effective Compose",
-        )
-        run("pull", *SERVICES)
-        run("up", "-d", "--no-build", "--no-deps", *SERVICES)
-        smoke(env)
-    elif args.action == "infra-up":
+    if args.action == "infra-up":
         run("up", "-d", "--no-build", "db", "minio")
     elif args.action in {"migrate", "storage-init"}:
         run("--profile", "ops", "run", "--rm", "--no-deps", args.action)

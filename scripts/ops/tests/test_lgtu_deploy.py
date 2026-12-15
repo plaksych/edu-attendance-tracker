@@ -33,18 +33,19 @@ class CampusDeploymentTests(unittest.TestCase):
                 archive.writestr("model.pt", b"new")
 
             with (
-                patch.multiple(deploy, HOME=home, ENV=env, ROOT=legacy, PREVIEW=False),
+                patch.multiple(deploy, HOME=home, ENV=env, ROOT=legacy),
                 patch.object(sys, "argv", [str(kit), "prepare"]),
                 patch("builtins.print"),
             ):
-                deploy.select_release(False)
+                deploy.select_release()
                 deploy.prepare()
                 deploy.prepare()
                 self.assertEqual(deploy.ROOT, home / "releases" / revision)
                 self.assertEqual((deploy.ROOT / "model.pt").read_bytes(), b"new")
                 (home / "installed").write_text("a" * 40)
+                deploy.select_release(updating=True)
                 with self.assertRaisesRegex(SystemExit, "установлена другая ревизия"):
-                    deploy.select_release(False)
+                    deploy.select_release()
 
             self.assertEqual(env.read_text(), "KEEP=existing\n")
             self.assertEqual((legacy / "model.pt").read_bytes(), b"old")
@@ -57,7 +58,7 @@ class CampusDeploymentTests(unittest.TestCase):
             env.write_text((SCRIPTS.parent / ".env.example").read_text())
             (home / "revision").write_text("a" * 40)
             with (
-                patch.multiple(deploy, HOME=home, ENV=env, ROOT=home, PREVIEW=True),
+                patch.multiple(deploy, HOME=home, ENV=env, ROOT=home),
                 patch("builtins.input", side_effect=AssertionError("unexpected address prompt")),
             ):
                 deploy.configure()
@@ -66,6 +67,9 @@ class CampusDeploymentTests(unittest.TestCase):
                 self.assertEqual(config["HTTPS_PORT"], "18443")
                 self.assertEqual(config["CAMERA_ALLOWED_CIDRS"], "")
                 self.assertEqual(config["TLS_CERT_FILE"], str(home / "fullchain.pem"))
+                deploy.update_env({"CAMERA_ALLOWED_CIDRS": "10.1.2.3/32"})
+                deploy.configure()
+                self.assertEqual(read_env(env)["CAMERA_ALLOWED_CIDRS"], "10.1.2.3/32")
                 test_images = deploy.preview_images()
                 with self.assertRaisesRegex(ValueError, "must be an immutable digest"):
                     validate_env({**fixture(), **test_images})
@@ -79,3 +83,39 @@ class CampusDeploymentTests(unittest.TestCase):
         self.assertEqual([str(net) for net in deploy.networks(config)], [
             "10.1.2.3/32", "192.168.3.0/24"
         ])
+
+    def test_update_stages_secrets_and_commits_only_after_health(self):
+        from unittest.mock import Mock
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            env = home / "production.env"
+            env.write_text("KEEP=original\n")
+            marker = home / "installed"
+            marker.write_text("a" * 40)
+            (home / "instance").write_text("test-instance")
+            (home / "revision").write_text("b" * 40)
+            cfg = {"volumes": {k: {"name": k} for k in ("pgdata", "miniodata")}, "services": {}}
+            volume = [{"Labels": {"attendance.instance": "test-instance"}, "Driver": "local", "Options": {}}]
+            dc = Mock()
+            config = {"CAMERA_ALLOWED_CIDRS": "", "DB_ADMIN_USER": "owner", "DB_NAME": "test"}
+            with (
+                patch.multiple(deploy, HOME=home, ENV=env, ROOT=home),
+                patch.object(deploy, "prepare"),
+                patch.object(deploy, "configure", side_effect=lambda: deploy.update_env({"KEEP": "new"})),
+                patch.object(deploy, "setup_ops", return_value=(config, dc)),
+                patch.object(deploy, "inspect_release", return_value=cfg),
+                patch.object(deploy, "run", return_value=Mock(stdout=json.dumps(volume))),
+                patch.object(deploy, "in_namespace"),
+                patch.object(deploy, "health", side_effect=[OSError, None]),
+                patch("builtins.print"),
+            ):
+                with self.assertRaises(OSError):
+                    deploy.update()
+                self.assertEqual(env.read_text(), "KEEP=original\n")
+                self.assertEqual(marker.read_text(), "a" * 40)
+                deploy.update()
+                self.assertEqual(env.read_text(), "KEEP=new\n")
+                self.assertEqual(marker.read_text(), "b" * 40)
+                self.assertEqual(len(list(home.glob("backup-*/database.dump"))), 2)

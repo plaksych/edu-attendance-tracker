@@ -26,18 +26,13 @@ import uuid
 import zipfile
 
 PRODUCTION_HOME = Path("/etc/attendance-lgtu")
-HOME = PRODUCTION_HOME
+HOME = PRODUCTION_HOME / "preview"
 ROOT = HOME / "release"
 ENV = HOME / "production.env"
-APPROVAL = HOME / "approved-release.json"
 PY = HOME / "venv/bin/python"
-PROJECT = "attendance-prod-lgtu"
-PREVIEW = False
+PROJECT = "attendance-prod-lgtu-preview"
 PREVIEW_SETTINGS = dict(APP_HOST="localhost", MEDIA_HOST="127.0.0.1",
-                        HTTPS_BIND="127.0.0.1", HTTPS_PORT="18443", CAMERA_ALLOWED_CIDRS="")
-IMAGE_SERVICES = {"POSTGRES_IMAGE": "db", "MINIO_IMAGE": "minio", "BACKEND_IMAGE": "backend",
-                  "FRONTEND_IMAGE": "frontend", "RECOGNITION_IMAGE": "recognition-worker",
-                  "CAPTURE_IMAGE": "capture-manager", "GATEWAY_IMAGE": "gateway"}
+                        HTTPS_BIND="127.0.0.1", HTTPS_PORT="18443")
 FILES = [".env.example", "docker-compose.yml", "recognition/model-manifest.json",
          *["scripts/ops/" + f for f in ("gateway.conf.template", "common.py", "manage.py",
             "roles.py", "data.py", "requirements.txt")]]
@@ -104,18 +99,12 @@ def update_env(changes):
     with tempfile.NamedTemporaryFile(mode="w", dir=HOME, delete=False) as f:
         for line in lines:
             key = line.partition("=")[0]
-            print(key + "=" + changes[key] if key in changes else line, file=f)
+            f.write((key + "=" + changes[key] if key in changes else line) + "\n")
     os.replace(f.name, ENV)
 
 
-def select_release(preview):
-    global PREVIEW, HOME, ROOT, ENV, APPROVAL, PY, PROJECT
-    PREVIEW = preview
-    if preview:
-        HOME = PRODUCTION_HOME / "preview"
-        ENV = HOME / "production.env"
-        PY = HOME / "venv/bin/python"
-        PROJECT = "attendance-prod-lgtu-preview"
+def select_release(updating=False):
+    global ROOT
     kit = Path(sys.argv[0])
     check(zipfile.is_zipfile(kit), "Используйте ./deploy или соберите архив командой pack.")
     with zipfile.ZipFile(kit) as z:
@@ -125,7 +114,7 @@ def select_release(preview):
     marker = legacy / "revision"
     ROOT = legacy if marker.is_file() and marker.read_text() == revision else HOME / "releases" / revision
     installed = HOME / "installed"
-    check(not installed.exists() or installed.read_text() == revision,
+    check(updating or not installed.exists() or installed.read_text() == revision,
           "Для этой ВМ установлена другая ревизия. Используйте её PYZ или следуйте регламенту обновления.")
 
 
@@ -144,26 +133,11 @@ def preview_images():
 
 
 def configure():
-    """Take image digests from the reviewed service map, never invent a release."""
     sys.path.insert(0, str(ROOT / "scripts/ops"))
     from common import read_env
     env = read_env(ENV)
-    changes = {}
-    if PREVIEW:
-        changes.update(PREVIEW_SETTINGS)
-        changes.update(TLS_CERT_FILE=str(HOME / "fullchain.pem"), TLS_KEY_FILE=str(HOME / "privkey.pem"))
-        changes.update(preview_images())
-    else:
-        evidence = json.loads(APPROVAL.read_text())
-        check(evidence.get("revision") == (ROOT / "revision").read_text(), "Допуск для другой ревизии")
-        for key, service in IMAGE_SERVICES.items():
-            if not env.get(key):
-                changes[key] = evidence["images"][service]
-        if env.get("HTTPS_BIND") == "127.0.0.1":
-            changes["HTTPS_BIND"] = str(private_bind(input("Внутренний IPv4 этой ВМ: ").strip()))
-        for name, prompt in [("APP_HOST","DNS приложения"), ("MEDIA_HOST","DNS медиа")]:
-            if env[name].endswith(".invalid"):
-                changes[name] = input(prompt + ": ").strip()
+    changes = dict(PREVIEW_SETTINGS, **preview_images())
+    changes.update(TLS_CERT_FILE=str(HOME / "fullchain.pem"), TLS_KEY_FILE=str(HOME / "privkey.pem"))
     model = Path(env["MODEL_FILE"])
     managed_model = model == HOME / "release/model.pt" or (
         model.name == "model.pt" and model.parent.parent == HOME / "releases"
@@ -255,26 +229,16 @@ def networks(env):
     return nets
 
 
-def private_bind(value):
-    addr = ipaddress.IPv4Address(value)
-    check(any(addr in ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")),
-          "Укажите внутренний IPv4 интерфейса ВМ, не публичный и не loopback")
-    return addr
-
-
 def setup_ops():
     sys.path.insert(0, str(ROOT / "scripts/ops"))
     import common
     env = common.read_env(ENV)
-    images = preview_images() if PREVIEW else {}
+    images = preview_images()
     common.validate_env(env, local_images=images.values())
     check(env["COMPOSE_PROJECT_NAME"] == PROJECT, "Неверный проект")
-    if PREVIEW:
-        check(all(env.get(key) == value for key, value in PREVIEW_SETTINGS.items()),
-              "Тестовый запуск доступен только на localhost:18443 и без камер")
-        check(all(env.get(key) == value for key, value in images.items()), "Неверные образы тестового запуска")
-    else:
-        private_bind(env["HTTPS_BIND"])
+    check(all(env.get(key) == value for key, value in PREVIEW_SETTINGS.items()),
+          "HTTPS доступен только на localhost:18443")
+    check(all(env.get(key) == value for key, value in images.items()), "Неверные образы ревизии")
     networks(env)
     ctx = common.compose_environment(env)
     # Always operate on the local daemon, regardless of the user's Docker context.
@@ -289,27 +253,20 @@ def inspect_release(env, dc):
     from roles import role_config
     role_config(env)
     cfg = json.loads(dc("config", "--format", "json", stdout=sp.PIPE).stdout)
-    local_images = preview_images().values() if PREVIEW else ()
+    local_images = preview_images().values()
     common.validate_config(cfg, local_images=local_images)
-    if PREVIEW:
-        ports = cfg["services"]["gateway"]["ports"]
-        check(len(ports) == 1 and ports[0].get("host_ip") == "127.0.0.1"
-              and str(ports[0].get("published")) == "18443" and ports[0].get("protocol") == "tcp",
-              "Тестовый HTTPS должен слушать только 127.0.0.1:18443")
-    else:
-        rec = json.loads(APPROVAL.read_text())
-        images = {k: v["image"] for k, v in cfg["services"].items()}
-        check(rec.get("revision") == (ROOT / "revision").read_text() and rec.get("images") == images
-              and rec.get("schema_compatible") is True and all(rec.get(k) for k in
-              ("reviewer", "ci_run", "backup_snapshot", "restore_evidence")), "Нет согласованного допуска для этих образов/SHA")
+    ports = cfg["services"]["gateway"]["ports"]
+    check(len(ports) == 1 and ports[0].get("host_ip") == "127.0.0.1"
+          and str(ports[0].get("published")) == "18443" and ports[0].get("protocol") == "tcp",
+          "HTTPS должен слушать только 127.0.0.1:18443")
     check({socket.gethostbyname(env[k]) for k in ("APP_HOST", "MEDIA_HOST")} == {env["HTTPS_BIND"]}, "Проверьте внутренний DNS")
     with socket.socket() as probe:
         probe.bind((env["HTTPS_BIND"], 0))
     cert, key = (Path(env[k]) for k in ("TLS_CERT_FILE", "TLS_KEY_FILE"))
     check(cert.is_file() and key.is_file(), "Нет TLS сертификата или ключа")
-    trust = ("-CAfile", cert) if PREVIEW else ()
+    trust = ("-CAfile", cert)
     for mode, host in [("-verify_hostname", env["APP_HOST"]),
-                       ("-verify_ip" if PREVIEW else "-verify_hostname", env["MEDIA_HOST"])]:
+                       ("-verify_ip", env["MEDIA_HOST"])]:
         run("openssl", "verify", *trust, "-purpose", "sslserver", mode, host,
             "-untrusted", cert, cert, stdout=sp.PIPE)
     check(run("openssl", "x509", "-in", cert, "-pubkey", "-noout", stdout=sp.PIPE).stdout ==
@@ -326,8 +283,7 @@ def in_namespace(dc, service, action):
     cid = dc("ps", "-q", service, stdout=sp.PIPE).stdout.decode().strip()
     pid = run("docker", "inspect", "-f", "{{.State.Pid}}", cid, stdout=sp.PIPE).stdout.decode().strip()
     check(pid.isdigit() and int(pid) > 1, f"Контейнер {service} не запущен")
-    target = ("--preview",) if PREVIEW else ()
-    run("nsenter", "-t", pid, "-n", PY, Path(sys.argv[0]).resolve(), action, *target)
+    run("nsenter", "-t", pid, "-n", PY, Path(sys.argv[0]).resolve(), action, *(["--pending"] if ENV.name == "pending.env" else []))
 
 
 def db_setup(env, grants):
@@ -340,7 +296,7 @@ def db_setup(env, grants):
         with conn, conn.cursor() as c:
             c.execute("SELECT to_regnamespace('ops_control')")
             if c.fetchone()[0] is None:
-                check(not grants, "Нет метки базы")
+                check(not grants and ENV.name != "pending.env", "Нет метки базы")
                 provision_marker(conn, dict(PGDATABASE=env["DB_NAME"], OPS_MODE="production",
                                            OPS_NAMESPACE=PROJECT, OPS_INSTANCE_ID=ident))
             check(identity(conn) == (env["DB_NAME"], ("production", PROJECT, ident)), "Чужая база")
@@ -349,6 +305,7 @@ def db_setup(env, grants):
         if grants:
             apply_grants(conn, env)
         elif not migrated:
+            check(ENV.name != "pending.env", "Нет схемы базы")
             initialize(conn, env)
 
 
@@ -383,14 +340,13 @@ def install(env, dc, *, create_admin):
     cfg = inspect_release(env, dc)
     check(not (HOME / "installed").exists(), "Уже установлено. Используйте run или doctor.")
     root = Path(run("docker", "info", "-f", "{{.DockerRootDir}}", stdout=sp.PIPE).stdout.decode().strip())
-    min_free_gib = 5 if PREVIEW else 40
+    min_free_gib = 5
     check(shutil.disk_usage(root).free >= min_free_gib * 1024**3,
           f"Необходимо не менее {min_free_gib} ГиБ свободного места Docker")
-    refs = {service["image"] for name, service in cfg["services"].items()
-            if not PREVIEW or name != "capture-manager"}
+    refs = {service["image"] for service in cfg["services"].values()}
     for ref in sorted(refs):
         if sp.run(["docker", "image", "inspect", ref], stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode:
-            check("@sha256:" in ref, "Соберите тестовые образы командой ./deploy --preview install.")
+            check("@sha256:" in ref, "Соберите образы командой ./deploy install.")
             run("docker", "pull", ref)
     tag = (HOME / "instance").read_text()
     for key, uid in [("pgdata", 999), ("miniodata", 1000)]:
@@ -410,7 +366,7 @@ def install(env, dc, *, create_admin):
     cert.chmod(0o444)
     os.chown(key, 0, 101)
     key.chmod(0o640)
-    pull = ("--pull", "never") if PREVIEW else ()
+    pull = ("--pull", "never")
     print("Запускаю PostgreSQL и хранилище.", flush=True)
     dc("up", "-d", "--wait", "--wait-timeout", "120", "--no-build", *pull, "db", "minio")
     print("Настраиваю роли базы и доступ к хранилищу.", flush=True)
@@ -430,13 +386,66 @@ def install(env, dc, *, create_admin):
     if create_admin:
         dc("exec", "backend", "python", "-m", "app.admin", input("Имя первого администратора: ").strip())
     else:
-        command = "./deploy --preview admin" if PREVIEW else "./deploy admin"
+        command = "./deploy admin"
         print(f"Для создания администратора выполните {command}.")
+
+
+def update():
+    """Stage a revision against the existing instance. Never initialize missing volumes."""
+    global ENV
+    marker = HOME / "installed"
+    check(marker.is_file() and ENV.is_file() and (HOME / "instance").is_file(),
+          "Нет установленного экземпляра. Проверьте каталог preview.")
+    prepare()
+    sys.path.insert(0, str(ROOT / "scripts/ops"))
+    from manage import SERVICES
+    active = ENV
+    ENV = HOME / "pending.env"
+    try:
+        shutil.copyfile(active, ENV)
+        configure()
+        env, dc = setup_ops()
+        cfg = inspect_release(env, dc)
+        for key in ("pgdata", "miniodata"):
+            name = cfg["volumes"][key]["name"]
+            vol = json.loads(run("docker", "volume", "inspect", name, stdout=sp.PIPE).stdout)[0]
+            check((vol["Labels"] or {}).get("attendance.instance") == (HOME / "instance").read_text()
+                  and vol["Driver"] == "local" and not vol["Options"], "Чужой том")
+        for image in {s["image"] for s in cfg["services"].values()}:
+            run("docker", "image", "inspect", image, stdout=sp.DEVNULL)
+        in_namespace(dc, "db", "_roles")
+        services = [*SERVICES, *(["capture-manager"] if networks(env) else [])]
+        backup = HOME / ("backup-" + str(time.time_ns()))
+        backup.mkdir(mode=0o700)
+        shutil.copy2(active, backup / "production.env")
+        shutil.copy2(marker, backup / "installed")
+        print(f"Останавливаю приложение. Резервная копия БД: {backup}", flush=True)
+        dc("stop", *services)
+        try:
+            with (backup / "database.dump").open("xb") as dump:
+                dc("exec", "-T", "db", "pg_dump", "-Fc", "-U", env["DB_ADMIN_USER"], env["DB_NAME"], stdout=dump)
+            with (backup / "database.dump").open("rb") as dump:
+                dc("exec", "-T", "db", "pg_restore", "--list", stdin=dump, stdout=sp.DEVNULL)
+        except BaseException:
+            dc("start", *services)
+            raise
+        dc("run", "--rm", "--no-deps", "-T", "--pull", "never", "migrate")
+        in_namespace(dc, "db", "_grants")
+        dc("up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait",
+           "--wait-timeout", "180", *services)
+        health(env)
+        pending = HOME / "pending.revision"
+        pending.write_text((ROOT / "revision").read_text())
+        os.replace(ENV, active)
+        os.replace(pending, marker)
+        print("Обновление завершено.")
+    finally:
+        ENV = active
 
 
 def health(env):
     from manage import smoke
-    context = ssl.create_default_context(cafile=env["TLS_CERT_FILE"]) if PREVIEW else None
+    context = ssl.create_default_context(cafile=env["TLS_CERT_FILE"])
     for i in range(20):
         try:
             smoke(env, context=context)
@@ -472,19 +481,23 @@ def camera(env, dc, debug):
     # A single explicitly supplied camera. Never discover or scan the campus network.
     snap = """import sys,subprocess
 from cryptography.fernet import Fernet
-from app.config import settings
+from app.config import get_settings
+from app.recorder import INPUT_ARGS, camera_input
+settings=get_settings()
 from app.camera_security import camera_url
 url=camera_url('encrypted:'+Fernet(settings.camera_encryption_key.encode()).encrypt(sys.stdin.buffer.read()).decode(),settings)
-r=subprocess.run(['ffmpeg','-nostdin','-v','error','-rtsp_transport','tcp','-protocol_whitelist','tcp,rtp,rtsp','-i',url,'-frames:v','1','-vf','scale=1920:1080:force_original_aspect_ratio=decrease','-f','image2pipe','-vcodec','mjpeg','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20)
+r=subprocess.run(['ffmpeg','-nostdin','-v','error',*INPUT_ARGS,'-frames:v','1','-vf','scale=1920:1080:force_original_aspect_ratio=decrease','-f','image2pipe','-vcodec','mjpeg','pipe:1'],input=camera_input(url),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20)
 sys.stdout.buffer.write(r.stdout);sys.exit(r.returncode)
 """
     data = dc("exec", "-T", "capture-manager", "python", "-c", snap, input=addr.encode(),
               stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=30).stdout
     check(data.startswith(b"\xff\xd8") and data.endswith(b"\xff\xd9"), "Не удалось получить JPEG")
-    dest = HOME / "last-camera.jpg"
-    dest.write_bytes(data)
-    print(f"RTSP/TCP: получен кадр {dest} (доступ только root).")
-    if debug:
+    if not debug:
+        print("RTSP/TCP: получен кадр.")
+    else:
+        dest = HOME / "last-camera.jpg"
+        dest.write_bytes(data)
+        print(f"RTSP/TCP: получен кадр {dest} (доступ только root).")
         return
     with login(env) as call:
         room = input("Аудитория: ").strip()
@@ -503,6 +516,7 @@ sys.stdout.buffer.write(r.stdout);sys.exit(r.returncode)
 @contextlib.contextmanager
 def login(env):
     api = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                     urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=env["TLS_CERT_FILE"])),
                                      urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     base = f"https://{env['APP_HOST']}:{env.get('HTTPS_PORT','8443')}/api/v1"
     headers = {"Content-Type": "application/json"}
@@ -563,18 +577,13 @@ def main():
   sudo python3 lgtu-deploy.pyz doctor        проверить HTTPS, готовность API и закрытый доступ
   sudo python3 lgtu-deploy.pyz run           повторный запуск без миграций и смены паролей
 
-Перед install: согласованный approved-release.json из регламента проекта, fullchain.pem и
-privkey.pem в /etc/attendance-lgtu; внутренний УЦ должен быть доверенным. Имена приложения и
-медиа указывают на внутренний IPv4 ВМ. ACL для TCP 8443 согласовать с ИТ (либо использовать
-SSH-туннель с теми же DNS-именами). SSH и правила межсетевого экрана скрипт не меняет.
-Нужны доступ к apt и источнику Python-пакетов (или локальные зеркала, wheels/), 7 образов
-с утверждёнными digest локально или в доступном registry. Без них установка остановится.
+HTTPS только через localhost:18443. Обновление выполняется вручную командой ./deploy update.
 Пароли камер вводятся без эха. Диагностический JPEG сохраняется только на ВМ.
 Калибровка создаёт 3 материала в закрытом журнале сервера; можно указать --photo FILE.
 Число --count задаётся по ручной разметке. Глобальные параметры камер не перезаписываются.""")
-    parser.add_argument("action", choices=["pack","prepare","install","run","start","stop","status","doctor","admin","camera-network","camera","debug","calibrate",
+    parser.add_argument("action", choices=["pack","prepare","update","install","run","start","stop","status","doctor","admin","camera-network","camera","debug","calibrate",
                                             "_roles","_storage","_grants"])
-    parser.add_argument("--preview", action="store_true", help="Отдельный тестовый запуск на 127.0.0.1:18443")
+    parser.add_argument("--pending", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--no-admin", action="store_true", help="Установить службы и создать администратора позднее командой admin")
     parser.add_argument("--cidrs", help="Разрешённые IP/подсети камер через запятую для camera-network")
     parser.add_argument("--output", default="lgtu-deploy.pyz")
@@ -592,17 +601,18 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
         if k.startswith(("COMPOSE_", "DOCKER_")):
             del os.environ[k]
     os.environ["DOCKER_HOST"] = "unix:///var/run/docker.sock"
-    if args.preview:
-        check(args.action not in ("camera-network", "camera", "debug", "calibrate"), "Камеры доступны в штатной установке")
-    else:
-        check(args.action != "stop", "Команда stop предназначена для --preview.")
-    homes = (HOME, HOME / "preview") if args.preview else (HOME,)
+    homes = (PRODUCTION_HOME, HOME)
     for home in homes:
         home.mkdir(mode=0o700, exist_ok=True)
         check(not home.is_symlink() and home.stat().st_uid == 0 and not home.stat().st_mode & 0o077,
               "Небезопасный каталог настроек")
     import fcntl
-    select_release(args.preview)
+    check(not args.pending or args.action in ("_roles", "_grants"), "Недопустимый режим")
+    updating = args.action == "update" or args.pending
+    select_release(updating)
+    global ENV
+    if args.pending:
+        ENV = HOME / "pending.env"
     if args.action in ("prepare", "install"):
         with (HOME / "operation.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -610,17 +620,14 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
             if args.action == "install" and Path(sys.executable) != PY:
                 check(not (HOME / "installed").exists(), "Уже установлено. Используйте run или doctor.")
                 check('ID=ubuntu' in Path("/etc/os-release").read_text().splitlines(), "Нужна Ubuntu Server")
-                if not PREVIEW:
-                    check(APPROVAL.is_file(), f"Сначала разместите согласованный допуск: {APPROVAL}")
                 configure()
                 if not (HOME / "ops-ready").exists():
                     bootstrap()
                     write_new(HOME / "ops-ready", "1")
-                if PREVIEW:
-                    preview_certificate()
+                preview_certificate()
                 run("systemctl", "enable", "--now", "docker")
-    if args.preview and args.action in ("prepare", "install"):
-        print("Локальный тест: https://localhost:18443. Подключайтесь через SSH-туннель.")
+    if args.action in ("prepare", "install"):
+        print("Приложение: https://localhost:18443. Подключайтесь через SSH-туннель.")
     if args.action == "prepare":
         return
     for key in ("http_proxy", "https_proxy", "no_proxy", "all_proxy"):
@@ -630,6 +637,10 @@ SSH-туннель с теми же DNS-именами). SSH и правила �
     if Path(sys.executable) != PY:
         check(PY.exists(), "Сначала выполните install")
         os.execv(str(PY), [str(PY), str(Path(sys.argv[0]).resolve()), *sys.argv[1:]])
+    if args.action == "update":
+        with (HOME / "operation.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return update()
     env, dc = setup_ops()
     a = args.action
     if a in ("_roles","_grants"):

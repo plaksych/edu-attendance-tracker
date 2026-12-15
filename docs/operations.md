@@ -99,7 +99,7 @@ make prod-config-check ENV_FILE=/secure/production.env
 make preflight ENV_FILE=/secure/production.env
 ```
 
-Production env не содержит образов по умолчанию: владелец вносит проверенные registry digests.
+Для ЛГТУ `./deploy` собирает образы из локального коммита и закрепляет версии PostgreSQL и шлюза по digest.
 Fixture digests `example.invalid/never-pull` существуют только в self-test и не являются образами.
 В Dockerfiles закреплены реально разрешённые registry manifest digests; это фиксирует байты,
 но НЕ подтверждает отсутствие CVE или пригодность для release. OS packages проверяются по
