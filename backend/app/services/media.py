@@ -6,6 +6,7 @@ Frontend не имеет прямого доступа к бакету: backend 
 """
 
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session as DbSession, joinedload
@@ -21,11 +22,16 @@ EXPIRED_REASON = "медиа удалено по сроку хранения"
 
 
 def _presign(bucket: str, key: str) -> str:
-    return get_presign_client().presigned_get_object(
+    client = get_client() if settings.minio_gateway_proxy else get_presign_client()
+    signed = client.presigned_get_object(
         bucket,
         key,
         expires=timedelta(seconds=settings.presign_expiry_seconds),
     )
+    if settings.minio_gateway_proxy:
+        parts = urlsplit(signed)
+        return f"/_media{parts.path}?{parts.query}"
+    return signed
 
 
 def checked_link(bucket: str, key: str):

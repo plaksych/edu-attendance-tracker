@@ -44,6 +44,10 @@ class CameraCreate(CameraBase):
     )
 
 
+class CameraCommission(CameraCreate):
+    classroom_number: str = Field(min_length=1, max_length=50)
+
+
 class CameraUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     rtsp_url: str | None = Field(

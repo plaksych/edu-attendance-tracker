@@ -5,6 +5,8 @@ services:
   minio:
     ports: ['127.0.0.1:9000:9000']
   backend:
+    environment:
+      MINIO_GATEWAY_PROXY: "false"
     ports: ['127.0.0.1:8000:8000']
   frontend:
     ports: ['127.0.0.1:3000:8080']

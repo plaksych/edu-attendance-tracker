@@ -854,6 +854,55 @@
         ]
       }
     },
+    "/api/v1/cameras/commission": {
+      "post": {
+        "tags": [
+          "Камеры"
+        ],
+        "summary": "Зарегистрировать основную камеру и привязать её к аудитории",
+        "operationId": "commission_camera_api_v1_cameras_commission_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CameraCommission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Имя или аудитория уже заняты другой конфигурацией"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/cameras/{camera_id}": {
       "patch": {
         "tags": [
@@ -3073,6 +3122,65 @@
           "name"
         ],
         "title": "CameraBrief"
+      },
+      "CameraCommission": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "Уникальное имя камеры",
+            "examples": [
+              "cam-302-front"
+            ]
+          },
+          "capture_group": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Capture Group",
+            "description": "Сетевая зона или capture-узел, обслуживающий камеру",
+            "default": "default",
+            "examples": [
+              "building-a"
+            ]
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Отключённая камера не участвует в замерах",
+            "default": true
+          },
+          "rtsp_url": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Rtsp Url",
+            "description": "RTSP-адрес с IP из разрешённой администратором подсети",
+            "examples": [
+              "rtsp://user:password@192.168.1.10:554/stream1"
+            ]
+          },
+          "classroom_number": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Classroom Number"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "rtsp_url",
+          "classroom_number"
+        ],
+        "title": "CameraCommission",
+        "example": {
+          "capture_group": "building-a",
+          "enabled": true,
+          "name": "cam-302-front",
+          "rtsp_url": "rtsp://user:password@192.168.1.10:554/stream1"
+        }
       },
       "CameraCreate": {
         "properties": {

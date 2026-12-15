@@ -14,6 +14,34 @@ from app.media_safety import normalize_video, validate_image
 
 
 class MediaSafetyTests(unittest.TestCase):
+    def test_missing_stream_duration_and_unknown_average_rate(self):
+        stream = dict(
+            width=32,
+            height=32,
+            duration="N/A",
+            avg_frame_rate="0/0",
+            r_frame_rate="25/1",
+        )
+        probe = SimpleNamespace(
+            stdout=json.dumps(
+                dict(streams=[stream], format={"duration": "60"})
+            ).encode()
+        )
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch("app.media_safety.subprocess.run", return_value=probe),
+        ):
+            source = Path(folder) / "input.webm"
+            source.touch()
+            result = normalize_video(str(source), folder)
+            self.assertEqual((result.duration, result.source_frames), (60, 1500))
+            stream["r_frame_rate"] = "0/0"
+            probe.stdout = json.dumps(
+                dict(streams=[stream], format={"duration": "60"})
+            ).encode()
+            with self.assertRaisesRegex(ValueError, "video_frame_rate_unknown"):
+                normalize_video(str(source), folder)
+
     def test_pixel_limit_before_opencv_decode(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "image.png"
@@ -29,7 +57,9 @@ class MediaSafetyTests(unittest.TestCase):
             probe = SimpleNamespace(
                 stdout=json.dumps(
                     {
-                        "streams": [{"width": 16, "height": 16}],
+                        "streams": [
+                            {"width": 16, "height": 16, "avg_frame_rate": "25/1"}
+                        ],
                         "format": {"duration": "1"},
                     }
                 ).encode()
@@ -71,7 +101,49 @@ class MediaSafetyTests(unittest.TestCase):
                 stderr=subprocess.DEVNULL,
             )
             output = normalize_video(str(source), directory)
-            self.assertGreater(Path(output).stat().st_size, 0)
+            self.assertGreater(Path(output.path).stat().st_size, 0)
+            self.assertEqual(output.source_frames, 2)
+
+    @unittest.skipUnless(shutil.which("ffprobe"), "FFprobe unavailable")
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg unavailable")
+    def test_archive_is_sampled_across_its_original_duration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "lecture.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=black:s=32x32:r=25:d=900",
+                    "-c:v",
+                    "mpeg4",
+                    str(source),
+                ],
+                check=True,
+                timeout=30,
+            )
+            video = normalize_video(str(source), directory)
+            self.assertTrue(video.sampled)
+            self.assertEqual(video.source_frames, 22500)
+            self.assertEqual(video.duration, 900)
+            result = subprocess.check_output(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "stream=nb_frames,duration",
+                    "-of",
+                    "json",
+                    video.path,
+                ]
+            )
+            stream = json.loads(result)["streams"][0]
+            self.assertEqual(int(stream["nb_frames"]), settings.max_sampled_frames)
+            self.assertAlmostEqual(float(stream["duration"]), 900)
 
     @unittest.skipUnless(shutil.which("ffprobe"), "FFprobe unavailable")
     def test_real_playlist_cannot_read_local_file(self):

@@ -85,7 +85,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .recognition-item { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; background: white; }
 .recognition-item__title, .recognition-item__meta { white-space: normal; overflow-wrap: anywhere; }
 .recognition-frame { aspect-ratio: auto; background: #edf2f5; }
-.recognition-frame > img { width: 100%; height: auto; max-height: none; object-fit: contain; display: block; }
+.recognition-frame > img, .recognition-frame > video { width: 100%; height: auto; max-height: none; object-fit: contain; display: block; }
 .media-viewport { overflow: auto; max-height: 640px; background: #edf2f5; border: 1px solid var(--border); border-radius: 6px; }
 .media-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 16px 0; font-size: 13px; }
 .media-controls label { display: inline-flex; gap: 8px; align-items: center; }

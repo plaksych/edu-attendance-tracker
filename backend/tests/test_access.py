@@ -133,6 +133,42 @@ def test_openapi_and_anonymous_denials(world):
         assert client.get("/api/v1/" + path).status_code == 401, path
 
 
+def test_commission_camera_is_atomic_and_repeatable(world, monkeypatch):
+    from cryptography.fernet import Fernet
+    from app.core.config import settings
+    from app.models import Camera
+
+    monkeypatch.setattr(settings, "camera_allowed_cidrs", "10.1.2.3/32")
+    monkeypatch.setattr(
+        settings, "camera_encryption_key", Fernet.generate_key().decode()
+    )
+    client, factory = world
+    path = "/api/v1/cameras/commission"
+    payload = dict(
+        classroom_number="R3", name="test-primary", rtsp_url="rtsp://10.1.2.3/stream"
+    )
+    operator = login(client, "operator")
+    assert client.post(path, headers=operator, json=payload).status_code == 403
+    admin = login(client, "admin")
+
+    def post(**changes):
+        return client.post(path, headers=admin, json={**payload, **changes})
+
+    result = post()
+    assert result.status_code == 200, result.text
+    assert result.json()["classroom_number"] == "R3"
+    assert result.json()["rtsp_url"] == ""
+    assert post().json()["id"] == result.json()["id"]
+    assert post(name="another").status_code == 409
+    assert post(classroom_number="R4").status_code == 409
+    assert post(rtsp_url="rtsp://10.1.2.3/other").status_code == 409
+    assert post(rtsp_url="rtsp://10.1.2.4/stream").status_code == 422
+    with factory() as db:
+        assert db.scalar(select(Classroom).where(Classroom.number == "R4")) is None
+        cam = db.scalars(select(Camera)).one()
+        assert cam.rtsp_url.startswith("encrypted:") and len(cam.classroom_links) == 1
+
+
 def test_teacher_scope_lists_details_and_statistics(world):
     client, _ = world
     login(client, "teacher")

@@ -16,7 +16,7 @@ from app.config import settings
 from app.db import ClaimedJob, SourceContext
 from app.detector import Detection, PersonDetector
 from app.media_keys import annotated_object_key
-from app.media_safety import validate_image, normalize_video
+from app.media_safety import NormalizedVideo, validate_image, normalize_video
 from app.metrics import calculate_count_metrics
 
 logger = logging.getLogger(__name__)
@@ -74,8 +74,8 @@ class JobProcessor:
                 validate_image(source_path)
                 return self._process_image(job, context, source_path, tmp_dir)
             if context.media_type == "video":
-                source_path = normalize_video(source_path, tmp_dir)
-                return self._process_video(job, context, source_path, tmp_dir)
+                video = normalize_video(source_path, tmp_dir, job.sample_rate_fps)
+                return self._process_video(job, context, video, tmp_dir)
             raise ProcessingError("неподдерживаемый тип входного файла")
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -135,10 +135,10 @@ class JobProcessor:
         self,
         job: ClaimedJob,
         context: SourceContext,
-        source_path: str,
+        video: NormalizedVideo,
         tmp_dir: str,
     ) -> ProcessingResult:
-        cap = cv2.VideoCapture(source_path)
+        cap = cv2.VideoCapture(video.path)
         try:
             if not cap.isOpened():
                 raise ProcessingError("не удалось открыть видеофайл")
@@ -147,16 +147,23 @@ class JobProcessor:
             if not fps or math.isnan(fps) or fps <= 0:
                 fps = DEFAULT_FPS
             sample_rate = job.sample_rate_fps if job.sample_rate_fps > 0 else 1.0
-            step = self._sampling_step(
-                fps,
-                sample_rate,
-                int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0),
+            step = (
+                1
+                if video.sampled
+                else self._sampling_step(
+                    fps,
+                    sample_rate,
+                    int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0),
+                )
             )
 
             samples, confidences, total_frames = self._scan(
                 cap, step, job.confidence_threshold
             )
-            if total_frames / fps > settings.max_video_duration_seconds:
+            if (
+                not video.sampled
+                and total_frames / fps > settings.max_video_duration_seconds
+            ):
                 raise ProcessingError("video_duration_limit")
             if not samples:
                 raise ProcessingError("не удалось прочитать кадры видео")
@@ -194,8 +201,8 @@ class JobProcessor:
                 ),
                 count_stddev=metrics.count_stddev,
                 sampled_frames=len(samples),
-                source_frames=total_frames,
-                source_duration_ms=int(total_frames / fps * 1000),
+                source_frames=video.source_frames if video.sampled else total_frames,
+                source_duration_ms=round(video.duration * 1000),
                 representative_frame_ms=int(best_index / fps * 1000),
                 absolute_error=metrics.absolute_error,
                 relative_error=metrics.relative_error,

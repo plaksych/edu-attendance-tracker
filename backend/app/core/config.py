@@ -52,15 +52,16 @@ class Settings(BaseSettings):
     minio_bucket: str = "attendance-clips"
     minio_secure: bool = False
     minio_public_secure: bool = True
+    minio_gateway_proxy: bool = False
     presign_expiry_seconds: int = 120
 
     # Сроки хранения медиа; должны совпадать с lifecycle policy бакета
     original_retention_days: int = 30
     annotated_retention_days: int = 90
-    recognition_upload_max_size_mb: int = 100
+    recognition_upload_max_size_mb: int = 250
     recognition_pending_per_user: int = 20
     upload_max_pixels: int = 16000000
-    upload_max_duration_seconds: int = 120
+    upload_max_duration_seconds: int = 1200
     upload_max_video_dimension: int = 3840
     upload_probe_timeout_seconds: int = 10
     recognition_model_name: str = "yolov8n"

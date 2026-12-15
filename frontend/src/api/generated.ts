@@ -168,6 +168,23 @@ export interface paths {
         patch: operations["update_camera_api_v1_cameras__camera_id__patch"];
         trace?: never;
     };
+    "/api/v1/cameras/commission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Зарегистрировать основную камеру и привязать её к аудитории */
+        post: operations["commission_camera_api_v1_cameras_commission_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/captures/{capture_id}/media": {
         parameters: {
             query?: never;
@@ -1157,6 +1174,44 @@ export interface components {
             id: number;
             /** Name */
             name: string;
+        };
+        /**
+         * CameraCommission
+         * @example {
+         *       "capture_group": "building-a",
+         *       "enabled": true,
+         *       "name": "cam-302-front",
+         *       "rtsp_url": "rtsp://user:password@192.168.1.10:554/stream1"
+         *     }
+         */
+        CameraCommission: {
+            /**
+             * Capture Group
+             * @description Сетевая зона или capture-узел, обслуживающий камеру
+             * @default default
+             * @example building-a
+             */
+            capture_group: string;
+            /** Classroom Number */
+            classroom_number: string;
+            /**
+             * Enabled
+             * @description Отключённая камера не участвует в замерах
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Name
+             * @description Уникальное имя камеры
+             * @example cam-302-front
+             */
+            name: string;
+            /**
+             * Rtsp Url
+             * @description RTSP-адрес с IP из разрешённой администратором подсети
+             * @example rtsp://user:password@192.168.1.10:554/stream1
+             */
+            rtsp_url: string;
         };
         /**
          * CameraCreate
@@ -2870,6 +2925,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CameraRead"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    commission_camera_api_v1_cameras_commission_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CameraCommission"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraRead"];
+                };
+            };
+            /** @description Имя или аудитория уже заняты другой конфигурацией */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

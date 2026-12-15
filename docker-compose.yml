@@ -30,6 +30,7 @@ x-backend-env: &backend-env
   MINIO_SECURE: "false"
   MINIO_PUBLIC_ENDPOINT: ${MEDIA_HOST:?Set media hostname}:${HTTPS_PORT:-8443}
   MINIO_PUBLIC_SECURE: "true"
+  MINIO_GATEWAY_PROXY: "true"
   MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Set scoped storage key}
   MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set scoped storage secret}
   MINIO_BUCKET: ${MINIO_BUCKET:?Set isolated bucket}
@@ -40,8 +41,8 @@ x-backend-env: &backend-env
   ORIGINAL_RETENTION_DAYS: ${ORIGINAL_RETENTION_DAYS:-30}
   ANNOTATED_RETENTION_DAYS: ${ANNOTATED_RETENTION_DAYS:-90}
   PRESIGN_EXPIRY_SECONDS: "120"
-  RECOGNITION_UPLOAD_MAX_SIZE_MB: "100"
-  UPLOAD_MAX_DURATION_SECONDS: "120"
+  RECOGNITION_UPLOAD_MAX_SIZE_MB: "250"
+  UPLOAD_MAX_DURATION_SECONDS: "1200"
   RECOGNITION_MODEL_NAME: ${RECOGNITION_MODEL_NAME:?Set reviewed model name}
   RECOGNITION_MODEL_VERSION: ${RECOGNITION_MODEL_VERSION:?Set model artifact version}
 
@@ -106,6 +107,9 @@ services:
 
   backend:
     <<: *runtime
+    # Room for simultaneous multipart spools; ffprobe reuses their descriptors.
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=768m,mode=1777']
+    mem_limit: 1g
     image: ${BACKEND_IMAGE:?Set tested backend image@sha256 digest}
     environment: *backend-env
     command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, '8000', --no-proxy-headers]
@@ -138,7 +142,7 @@ services:
     image: ${RECOGNITION_IMAGE:?Set tested CPU worker image@sha256 digest}
     cpus: 2.0
     mem_limit: 3g
-    tmpfs: ['/tmp:rw,noexec,nosuid,size=512m,mode=1777']
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=1g,mode=1777']
     environment:
       DATABASE_URL: ${RECOGNITION_DATABASE_URL:?Set recognition DSN}
       MINIO_ENDPOINT: minio:9000
@@ -153,8 +157,8 @@ services:
       INFERENCE_IMAGE_SIZE: "960"
       MAX_SAMPLED_FRAMES: "180"
       MEMORY_LIMIT_MB: "2304"
-      MAX_FILE_SIZE_MB: "100"
-      MAX_VIDEO_DURATION_SECONDS: "120"
+      MAX_FILE_SIZE_MB: "250"
+      MAX_VIDEO_DURATION_SECONDS: "1200"
       MAX_IMAGE_PIXELS: "16000000"
     volumes:
       - type: bind
@@ -199,7 +203,8 @@ services:
       APP_HOST: ${APP_HOST:?Set application hostname}
       MEDIA_HOST: ${MEDIA_HOST:?Set media hostname}
       HTTPS_PORT: ${HTTPS_PORT:-8443}
-      NGINX_ENVSUBST_FILTER: '^(APP_HOST|MEDIA_HOST|HTTPS_PORT)$$'
+      MINIO_BUCKET: ${MINIO_BUCKET:?Set isolated bucket}
+      NGINX_ENVSUBST_FILTER: '^(APP_HOST|MEDIA_HOST|HTTPS_PORT|MINIO_BUCKET)$$'
     configs:
       - source: gateway
         target: /etc/nginx/templates/default.conf.template

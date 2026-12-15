@@ -15,6 +15,7 @@ import secrets
 import shutil
 import socket
 import ssl
+import stat
 import subprocess as sp
 import sys
 import tempfile
@@ -470,14 +471,53 @@ def camera_network(env, dc, cidrs):
     print("Сети камер применены. Добавьте RTSP-адрес командой camera или через интерфейс.")
 
 
-def camera(env, dc, debug):
-    addr = getpass.getpass("RTSP URL (скрытый ввод): ")
-    p = urlsplit(addr)
-    check(p.scheme == "rtsp" and not p.fragment and any(ipaddress.ip_address(p.hostname) in n for n in networks(env)),
-          "IP не входит в разрешённую подсеть камер")
-    _ = p.port
+def camera_host(addr):
+    try:
+        p = urlsplit(addr)
+        host = ipaddress.IPv4Address(p.hostname or "")
+        check(p.scheme == "rtsp" and not p.fragment and (p.port is None or p.port > 0)
+              and len(addr) <= 1000 and not any(c.isspace() for c in addr), "Некорректный RTSP URL")
+        networks({"CAMERA_ALLOWED_CIDRS": f"{host}/32"})
+        return host
+    except (ValueError, TypeError):
+        raise SystemExit("Требуется RTSP URL с частным IPv4-адресом камеры") from None
+
+
+def camera_inventory(path):
+    check(path is not None, "Укажите --file с закрытым JSON камер")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+        info = os.fstat(source.fileno())
+        check(stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077
+              and info.st_uid in {os.getuid(), int(os.environ.get("SUDO_UID", os.getuid()))},
+              "Нужен обычный файл владельца с правами 600 или 400")
+        raw = source.read(65537)
+    check(len(raw) <= 65536, "Слишком большой файл камер")
+    rows = json.loads(raw)
+    check(isinstance(rows, list) and 1 <= len(rows) <= 100, "Ожидается список из 1–100 камер")
+    for row in rows:
+        check(isinstance(row, dict) and set(row) == {"room", "name", "rtsp_url"} and
+              all(isinstance(v, str) and v and v == v.strip() for v in row.values())
+              and len(row["room"]) <= 50 and len(row["name"]) <= 100, "Некорректная строка списка камер")
+        camera_host(row["rtsp_url"])
+    for key in ("room", "name", "rtsp_url"):
+        check(len({row[key] for row in rows}) == len(rows), "В списке повторяется аудитория, имя или поток")
+    return rows
+
+
+def enable_camera_hosts(env, dc, rows, allow_hosts):
+    nets = networks(env)
+    hosts = {camera_host(row["rtsp_url"]) for row in rows}
+    missing = sorted(host for host in hosts if not any(host in net for net in nets))
+    if missing:
+        check(allow_hosts, "Есть камеры вне разрешённых сетей. Проверьте список и добавьте --allow-hosts для допуска их /32.")
+        camera_network(env, dc, ",".join([*map(str, nets), *(f"{host}/32" for host in missing)]))
+        env, dc = setup_ops()
     inspect_release(env, dc)
     dc("up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait", "backend", "capture-manager")
+    return env, dc
+
+
+def camera_snapshot(dc, addr, *, save=False):
     # A single explicitly supplied camera. Never discover or scan the campus network.
     snap = """import sys,subprocess
 from cryptography.fernet import Fernet
@@ -492,25 +532,26 @@ sys.stdout.buffer.write(r.stdout);sys.exit(r.returncode)
     data = dc("exec", "-T", "capture-manager", "python", "-c", snap, input=addr.encode(),
               stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=30).stdout
     check(data.startswith(b"\xff\xd8") and data.endswith(b"\xff\xd9"), "Не удалось получить JPEG")
-    if not debug:
+    if not save:
         print("RTSP/TCP: получен кадр.")
-    else:
-        dest = HOME / "last-camera.jpg"
-        dest.write_bytes(data)
-        print(f"RTSP/TCP: получен кадр {dest} (доступ только root).")
         return
+    dest = HOME / "last-camera.jpg"
+    dest.write_bytes(data)
+    print(f"RTSP/TCP: получен кадр {dest} (доступ только root).")
+
+def commission_cameras(env, dc, rows, allow_hosts):
+    env, dc = enable_camera_hosts(env, dc, rows, allow_hosts)
     with login(env) as call:
-        room = input("Аудитория: ").strip()
-        name = input("Уникальное имя камеры: ").strip()
-        check(room and name, "Нужны аудитория и имя")
-        rooms = [r for r in call("/classrooms") if r["number"] == room]
-        check(not rooms or not rooms[0]["cameras"], "У аудитории уже есть камеры; используйте интерфейс для изменения набора")
-        check(not any(c["name"] == name for c in call("/cameras")), "Имя занято; существующая камера не изменена")
-        r = rooms[0] if rooms else call("/classrooms", dict(number=room))
-        cam = call("/cameras", dict(name=name, rtsp_url=addr, capture_group=env.get("CAPTURE_GROUP", "default")))
-        print(f"Создана камера ID {cam['id']}.")
-        call(f"/classrooms/{r['id']}/cameras", [dict(camera_id=cam["id"], role="primary")], "PUT")
-        print("Камера привязана. Для автоматических замеров загрузите расписание этой аудитории.")
+        for row in rows:
+            room = row["room"]
+            print(f"Аудитория {room}: проверка RTSP/TCP…", flush=True)
+            camera_snapshot(dc, row["rtsp_url"])
+            try:
+                cam = call("/cameras/commission", dict(classroom_number=room, name=row["name"],
+                           rtsp_url=row["rtsp_url"], capture_group=env.get("CAPTURE_GROUP", "default")), "POST")
+            except HTTPError as exc:
+                raise SystemExit(f"Аудитория {room}: HTTP {exc.code}. Проверьте версию API, права и существующие привязки.") from None
+            print(f"Аудитория {room}: основная камера ID {cam['id']}.")
 
 
 @contextlib.contextmanager
@@ -566,6 +607,47 @@ def calibrate(env, photo, reference):
     print("Порог для проверки на других кадрах:", best, "(не применён глобально).")
 
 
+class NoMediaRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def check_upload_media(env, identity, call):
+    path = f"/recognition/uploads/{identity}"
+    item = call(path)
+    job = item["job"]
+    check(job["status"] == "completed", f"Материал {identity}: статус {job['status']}; требуется завершённое задание")
+    result = job["result"] or {}
+    meta = result.get("inference_metadata") or {}
+    check(meta.get("provenance") == "server_inference" and meta.get("model_sha256") == env["MODEL_SHA256"]
+          and result.get("sampled_frames", 0) > 0, "Нет результата от серверной модели текущего релиза")
+    links = call(path + "/media")
+    origin = f"https://{env['APP_HOST']}:{env.get('HTTPS_PORT', '8443')}"
+    # No API cookie, redirects or ambient proxy: exercise the same signed gateway path as the browser.
+    reader = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoMediaRedirect(),
+        urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=env["TLS_CERT_FILE"])))
+    for key in ("source", "annotated"):
+        url = links.get(key + "_url")
+        check(url and url.startswith(f"/_media/{env['MINIO_BUCKET']}/") and urlsplit(url).query,
+              f"{key}: нет действующей ссылки через шлюз (проверьте срок хранения и версию API)")
+        req = urllib.request.Request(origin + url, headers={"Range": "bytes=0-1"})
+        try:
+            with reader.open(req, timeout=15) as response:
+                bounds = re.fullmatch(r"bytes 0-1/(\d+)", response.headers.get("Content-Range", ""))
+                check(response.status == 206 and bounds, f"{key}: шлюз не вернул диапазон байтов")
+                size, first = int(bounds[1]), response.read(3)
+                check(len(first) == 2 and size >= 2, f"{key}: неполный ответ хранилища")
+                if key == "source":
+                    check(size == item["size_bytes"], "Размер исходного файла отличается от записи в БД")
+                else:
+                    check(first == b"\xff\xd8" and response.headers.get_content_type() == "image/jpeg",
+                          "Вместо контрольного JPEG шлюз вернул другой формат")
+        except HTTPError as exc:
+            raise SystemExit(f"{key}: шлюз вернул HTTP {exc.code}; проверьте шлюз, подпись и часы сервера") from None
+    print(f"Материал {identity}: модель релиза, кадров {result['sampled_frames']}, "
+          f"найдено людей {result['people_count']}. Исходник и контрольный JPEG доступны через HTTPS.")
+
+
 def main():
     parser = argparse.ArgumentParser(description="ЛГТУ: установка, запуск и диагностика на самой ВМ",
         formatter_class=argparse.RawDescriptionHelpFormatter, epilog="""На выделенной ВМ с sudo и systemd:
@@ -582,7 +664,7 @@ HTTPS только через localhost:18443. Обновление выполн
 Калибровка создаёт 3 материала в закрытом журнале сервера; можно указать --photo FILE.
 Число --count задаётся по ручной разметке. Глобальные параметры камер не перезаписываются.""")
     parser.add_argument("action", choices=["pack","prepare","update","install","run","start","stop","status","doctor","admin","camera-network","camera","debug","calibrate",
-                                            "_roles","_storage","_grants"])
+                                            "verify-recognition","camera-import","_roles","_storage","_grants"])
     parser.add_argument("--pending", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--no-admin", action="store_true", help="Установить службы и создать администратора позднее командой admin")
     parser.add_argument("--cidrs", help="Разрешённые IP/подсети камер через запятую для camera-network")
@@ -590,8 +672,15 @@ HTTPS только через localhost:18443. Обновление выполн
     parser.add_argument("--model-file", type=Path, help="Файл проверенных весов для pack")
     parser.add_argument("--fetch-model", action="store_true", help="Для pack: загрузить веса по manifest, если их нет")
     parser.add_argument("--photo", type=Path)
+    parser.add_argument("--file", type=Path, help="Закрытый список камер JSON (600)")
+    parser.add_argument("--room", help="Номер аудитории как в расписании")
+    parser.add_argument("--name", help="Уникальное имя камеры")
+    parser.add_argument("--allow-hosts", action="store_true", help="Добавить только недостающие IP камер как /32")
     parser.add_argument("--count", type=int)
+    parser.add_argument("--upload-id", type=int, help="Номер завершённого материала в журнале распознавания")
     args = parser.parse_args()
+    if args.action == "verify-recognition":
+        check(args.upload_id and args.upload_id > 0, "Укажите --upload-id с положительным номером материала")
     if args.action == "pack":
         return pack(args.output, args.model_file, args.fetch_model)
     check(sys.platform == "linux" and os.geteuid() == 0, "Запустите через sudo на Ubuntu Server")
@@ -647,6 +736,9 @@ HTTPS только через localhost:18443. Обновление выполн
         return db_setup(env, a == "_grants")
     if a == "_storage":
         return storage(env)
+    if a == "verify-recognition":
+        with login(env) as call:
+            return check_upload_media(env, args.upload_id, call)
     with (HOME / "operation.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if a == "install":
@@ -667,8 +759,17 @@ HTTPS только через localhost:18443. Обновление выполн
             return dc("stop")
         if a == "camera-network":
             return camera_network(env, dc, args.cidrs)
-        if a in ("camera","debug"):
-            return camera(env, dc, a == "debug")
+        if a == "camera-import":
+            return commission_cameras(env, dc, camera_inventory(args.file), args.allow_hosts)
+        if a in ("camera", "debug"):
+            addr = getpass.getpass("RTSP URL (скрытый ввод): ")
+            if a == "debug":
+                _, dc = enable_camera_hosts(env, dc, [{"rtsp_url": addr}], False)
+                return camera_snapshot(dc, addr, save=True)
+            room = (args.room or input("Аудитория: ")).strip()
+            name = (args.name or f"cam-{room}-primary").strip()
+            check(0 < len(room) <= 50 and 0 < len(name) <= 100, "Проверьте номер аудитории и имя камеры")
+            return commission_cameras(env, dc, [dict(room=room, name=name, rtsp_url=addr)], args.allow_hosts)
         return calibrate(env, args.photo or HOME / "last-camera.jpg", args.count)
 
 
