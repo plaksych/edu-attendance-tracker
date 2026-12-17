@@ -17,7 +17,15 @@ def test_gym_variants(number):
 @pytest.mark.parametrize("headers", [EXPECTED_HEADERS, EXPORT_HEADERS])
 def test_skip_invalid_rows_before_catalog_creation(headers):
     rows = [list(headers)]
-    for number in ("19 МИКР.", "15 микр", "Cпортзал", "1-419"):
+    for number in (
+        "19 МИКР.",
+        "15 микр",
+        "19 м-н",
+        "15 м-он",
+        "19м-он",
+        "Cпортзал",
+        "1-419",
+    ):
         data = dict(
             group="А",
             teacher="Петров",
@@ -31,9 +39,9 @@ def test_skip_invalid_rows_before_catalog_creation(headers):
         )
         rows.append([data.get(key) for key in headers.values()])
     parsed = _parse_rows(iter(rows))
-    assert parsed.excluded == {"Исключённые аудитории": [2, 3]}
+    assert parsed.excluded == {"Исключённые аудитории": [2, 3, 4, 5, 6]}
     assert [lesson.classroom for lesson in parsed.lessons] == ["Спортзал", "1-419"]
     assert not parsed.unscheduled
-    for number in ("15 микр", "19 микр"):
+    for number in ("15 микр", "19 микр", "19М‑ОН", "19 м-н", "15 м-он"):
         with pytest.raises(ValidationError):
             ClassroomCreate(number=number)

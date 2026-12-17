@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { UploadDialog } from '../src/pages/RecognitionPage'
 import { api } from '../src/api/client'
 import { managementApi } from '../src/api/management'
-import type { SessionDetail, RecognitionUpload } from '../src/api/types'
+import type { SessionDetail } from '../src/api/types'
 import { today } from '../src/lib/format'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -24,8 +24,8 @@ function open(path = '/') {
     profile: 'test', max_size_bytes: 1000, max_duration_seconds: 600, max_video_dimension: 4096,
     max_pixels: 8000000, formats: ['mp4'], sample_rate_fps: { min: 1, max: 4 }, confidence: { min: 0.1, max: 0.9 },
   })
-  const send = vi.spyOn(api, 'uploadRecognition').mockResolvedValue({ id: 1 } as RecognitionUpload)
-  render(<MemoryRouter initialEntries={[path]}><UploadDialog onClose={vi.fn()} onCreated={vi.fn()} /></MemoryRouter>)
+  const send = vi.fn()
+  render(<MemoryRouter initialEntries={[path]}><UploadDialog onClose={vi.fn()} onSubmit={send} /></MemoryRouter>)
   return send
 }
 

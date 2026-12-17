@@ -169,3 +169,47 @@ test('group suggestions select one group and clear optional filters', async ({ p
     }
   }
 })
+
+test('background upload closes immediately, survives navigation and retries the same transfer', async ({ page }) => {
+  let release!: () => void
+  const pause = new Promise<void>(resolve => { release = resolve })
+  const keys: string[] = []
+  const item = { id: 76, filename: 'frame.png', size_bytes: 256, media_type: 'image', created_at: new Date().toISOString(), job: { id: 91, status: 'pending', result: null } }
+  await page.route('**/api/v1/**', async route => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname
+    if (path.endsWith('/me')) return route.fulfill({ json: { id: 1, username: 'test', role: 'admin', csrf_token: 'csrf-test' } })
+    if (path.endsWith('/capabilities')) return route.fulfill({ json: { formats: ['png'], max_size_bytes: 10000, max_pixels: 50000, sample_rate_fps: { min: 0.1, max: 10 } } })
+    if (path.endsWith('/uploads') && req.method() === 'POST') {
+      expect(req.headers()['x-csrf-token']).toBe('csrf-test')
+      keys.push(req.headers()['idempotency-key'])
+      if (keys.length === 1) {
+        await pause
+        return route.fulfill({ status: 503, json: {} })
+      }
+      return route.fulfill({ status: 202, json: item })
+    }
+    if (path.endsWith('/uploads')) return route.fulfill({ json: keys.length > 1 ? [item] : [] })
+    if (path.endsWith('/history')) return route.fulfill({ json: { jobs: [], corrections: [] } })
+    if (path.endsWith('/groups')) return route.fulfill({ json: [] })
+    return route.fulfill({ json: {} })
+  })
+  await page.goto('http://127.0.0.1:4174/recognition')
+  await page.getByRole('button', { name: 'Добавить материал' }).click()
+  const file = page.getByLabel('Видео или изображение')
+  await expect(file).toBeEnabled()
+  await file.setInputFiles({ name: 'frame.png', mimeType: 'image/png', buffer: Buffer.alloc(256) })
+  await page.getByRole('button', { name: 'Отправить' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('progressbar')).toBeVisible()
+  await page.getByRole('link', { name: 'Аналитика', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Аналитика' })).toBeVisible()
+  await page.getByRole('link', { name: 'Распознавание', exact: true }).click()
+  await expect(page.getByRole('progressbar')).toBeVisible()
+  release()
+  await page.getByRole('button', { name: 'Повторить отправку' }).click()
+  await expect(page.locator('.recognition-item')).toHaveCount(1)
+  await expect(page.locator('.upload-transfer')).toHaveCount(0)
+  expect(keys[0]).toBeTruthy()
+  expect(keys).toEqual([keys[0], keys[0]])
+})

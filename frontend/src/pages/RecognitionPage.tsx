@@ -1,3 +1,4 @@
+import { TransferList, useUploads, type UploadInput } from '../components/UploadProvider'
 import { SearchField } from '../components/SearchField'
 import { FormEvent, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -135,7 +136,7 @@ function sessionLabel(session: SessionDetail, time: string) {
   return prefix + subject + suffix
 }
 
-export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (upload: RecognitionUpload) => void }) {
+export function UploadDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (input: UploadInput) => void }) {
   const [params] = useSearchParams()
   const [linked, setLinked] = useState(params.has('session_id'))
   const [day, setDay] = useState(today)
@@ -166,7 +167,6 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null)
   const [configError, setConfigError] = useState<string | null>(null)
   const [configRevision, setConfigRevision] = useState(0)
-  const submission = useRef<{ fingerprint: string; key: string } | null>(null)
   const pending = useRef(false)
   const [file, setFile] = useState<File | null>(null)
   const [customLabel, setCustomLabel] = useState<string | null>(null)
@@ -177,7 +177,6 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
   const [reference, setReference] = useState('')
   const [sampleRate, setSampleRate] = useState('1')
   const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -211,7 +210,7 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
     return () => { active = false }
   }, [linked, sessionId, params, configRevision])
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault()
     if (pending.current || !capabilities) return
     if (!file) {
@@ -226,31 +225,19 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
       setError('Эталонное число должно быть целым неотрицательным числом')
       return
     }
-    setSaving(true)
     pending.current = true
-    setError(null)
-    const fingerprint = JSON.stringify([file.name, file.size, file.lastModified, submittedLabel, reference, sampleRate, sessionId, measurementId, room, time, day])
-    if (submission.current?.fingerprint !== fingerprint) submission.current = { fingerprint, key: crypto.randomUUID() }
-    try {
-      const upload = await api.uploadRecognition({
-        file,
-        idempotency_key: submission.current.key,
-        classroom_id: linked ? Number(room) : undefined,
-        recording_time: linked ? time : undefined,
-        session_id: linked ? Number(sessionId) : undefined,
-        measurement_id: linked ? Number(measurementId) : undefined,
-        label: submittedLabel,
-        reference_people_count: referencePeopleCount,
-        sample_rate_fps: Number(sampleRate),
-      })
-      onCreated(upload)
-      onClose()
-    } catch (requestError) {
-      setError((requestError as Error).message)
-    } finally {
-      setSaving(false)
-      pending.current = false
-    }
+    onSubmit({
+      file,
+      idempotency_key: crypto.randomUUID(),
+      classroom_id: linked ? Number(room) : undefined,
+      recording_time: linked ? time : undefined,
+      session_id: linked ? Number(sessionId) : undefined,
+      measurement_id: linked ? Number(measurementId) : undefined,
+      label: submittedLabel,
+      reference_people_count: referencePeopleCount,
+      sample_rate_fps: Number(sampleRate),
+    })
+    onClose()
   }
 
   return (
@@ -265,14 +252,14 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
             id="recognition-file"
             className="input file-input"
             type="file"
-            disabled={!capabilities || saving}
+            disabled={!capabilities}
             accept={capabilities?.formats.map(format => `.${format}`).join(',')}
-            onChange={(event) => { setFile(event.target.files?.[0] ?? null); submission.current = null }}
+            onChange={event => setFile(event.target.files?.[0] ?? null)}
           />
           {file && <span className="field__hint">{file.name} · {fmtBytes(file.size)}</span>}
         </div>
         <label className="upload-toggle">
-          <input type="checkbox" checked={linked} disabled={saving} onChange={e => {
+          <input type="checkbox" checked={linked} onChange={e => {
             setLinked(e.target.checked)
             chooseLesson('')
             setRoom('')
@@ -281,7 +268,7 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
           }} />
           Учесть в посещаемости
         </label>
-        {linked && <fieldset className="upload-binding" disabled={saving}>
+        {linked && <fieldset className="upload-binding">
           <label className="field">Дата записи
             <input required className="input" type="date" value={day} onChange={e => {
               setDay(e.target.value)
@@ -338,11 +325,11 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
           <label htmlFor="recognition-label">Название материала</label>
           <input id="recognition-label" className="input" value={label} maxLength={labelLimit}
             placeholder={automaticLabel || (linked ? 'Выберите занятие' : 'Необязательно')}
-            disabled={saving || (linked && !session)}
+            disabled={linked && !session}
             onChange={event => linked ? setCustomLabel(event.target.value) : setStandaloneLabel(event.target.value)} />
           {automaticLabel && (customLabel === null
             ? <span className="field__hint">Название составлено по расписанию. Его можно изменить.</span>
-            : <button type="button" className="btn btn--ghost btn--sm" disabled={saving}
+            : <button type="button" className="btn btn--ghost btn--sm"
                 onClick={() => setCustomLabel(null)}>Вернуть название по расписанию</button>)}
         </div>
         <div className="recognition-form-grid">
@@ -357,8 +344,8 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
         </div>
         {error && <div className="alert alert--error">{error}</div>}
         <div className="modal__actions">
-          <button type="button" className="btn btn--ghost" disabled={saving} onClick={onClose}>Отмена</button>
-          <button className="btn" disabled={saving || !capabilities || !ready}>{saving ? 'Отправка…' : 'Отправить'}</button>
+          <button type="button" className="btn btn--ghost" onClick={onClose}>Отмена</button>
+          <button className="btn" disabled={!capabilities || !ready}>Отправить</button>
         </div>
       </form>
     </Modal>
@@ -367,6 +354,9 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
 
 export function RecognitionPage() {
   const [params] = useSearchParams()
+  const { transfers, latest, send } = useUploads()
+  const seen = useRef(latest)
+  const sequence = useRef(0)
   const [uploads, setUploads] = useState<RecognitionUpload[] | null>(null)
   const [summary, setSummary] = useState<RecognitionEvaluationSummary | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -380,23 +370,30 @@ export function RecognitionPage() {
   const retryKeys = useRef(new Map<number, string>())
 
   const load = useCallback(async () => {
+    const requestId = ++sequence.current
     try {
       const [items, nextSummary] = await Promise.all([
         api.getRecognitionUploads(),
         api.getRecognitionEvaluationSummary(),
       ])
+      if (requestId !== sequence.current) return
       setUploads(items)
       setSummary(nextSummary)
       setSelectedId(current => items.some(item => item.id === current) ? current : isStaticData ? items[0]?.id ?? null : null)
       setError(null)
     } catch (requestError) {
-      setError((requestError as Error).message)
+      if (requestId === sequence.current) setError((requestError as Error).message)
     }
   }, [])
 
   useEffect(() => {
+    if (latest && latest !== seen.current) {
+      seen.current = latest
+      setUploads(items => [latest, ...(items ?? []).filter(item => item.id !== latest.id)])
+      setSelectedId(current => current ?? latest.id)
+    }
     void load()
-  }, [load])
+  }, [load, latest])
 
   const selected = uploads?.find(item => item.id === selectedId) ?? null
   const groups = new Map<string, RecognitionUpload[]>()
@@ -507,10 +504,11 @@ export function RecognitionPage() {
               <span>{uploads?.length ?? 0} в журнале</span>
             </div>
           </div>
+          <TransferList />
           {uploads === null ? (
             <div className="loading">Загрузка…</div>
           ) : uploads.length === 0 ? (
-            <div className="empty">Материалы ещё не добавлены</div>
+            !transfers.length && <div className="empty">Материалы ещё не добавлены</div>
           ) : (
             <div className="recognition-list__items">
               {Array.from(groups, ([key, group]) => {
@@ -607,11 +605,7 @@ export function RecognitionPage() {
       {dialogOpen && (LocalRecognitionDialog ? (
         <Suspense fallback={<div className="loading" role="status">Подготовка локальной проверки…</div>}><LocalRecognitionDialog onClose={() => setDialogOpen(false)} /></Suspense>
       ) : (
-        <UploadDialog onClose={() => setDialogOpen(false)} onCreated={(upload) => {
-          setUploads((current) => current ? [upload, ...current] : [upload])
-          setSelectedId(upload.id)
-          void load()
-        }} />
+        <UploadDialog onClose={() => setDialogOpen(false)} onSubmit={send} />
       ))}
     </>
   )

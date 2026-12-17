@@ -2,7 +2,9 @@ import re
 
 
 def excluded_classroom(number: str | None) -> bool:
-    return bool(re.fullmatch(r"(?:15|19)\s*микр\.?", (number or "").strip().casefold()))
+    # В выгрузках встречаются пробелы, неразрывные дефисы и сокращения микрорайона.
+    key = "".join((number or "").casefold().split())
+    return bool(re.fullmatch(r"(?:15|19)(?:микр|[мm][‐‑‒–—−-]о?н)\.?", key))
 
 
 def normalize_classroom(number: str | None) -> str | None:

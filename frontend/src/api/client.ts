@@ -86,7 +86,7 @@ const liveApi = {
     sample_rate_fps: number
     label?: string
     reference_people_count?: number
-  }) => {
+  }, onProgress?: (percent: number) => void) => {
     const form = new FormData()
     form.append('file', payload.file)
     form.append('sample_rate_fps', String(payload.sample_rate_fps))
@@ -98,7 +98,7 @@ const liveApi = {
     if (payload.reference_people_count !== undefined) {
       form.append('reference_people_count', String(payload.reference_people_count))
     }
-    return request<Wire['RecognitionUploadRead']>('/recognition/uploads', { method: 'POST', headers: { 'Idempotency-Key': payload.idempotency_key }, body: form }).then(normalize.upload)
+    return request<Wire['RecognitionUploadRead']>('/recognition/uploads', { method: 'POST', headers: { 'Idempotency-Key': payload.idempotency_key }, body: form, onProgress }).then(normalize.upload)
   },
 
   getSummary: () => request<SummaryStats>('/stats/summary'),

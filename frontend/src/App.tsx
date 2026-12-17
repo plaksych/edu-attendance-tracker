@@ -1,3 +1,4 @@
+import { UploadProvider } from './components/UploadProvider'
 import { lazy, Suspense } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { Layout } from './components/Layout'
@@ -14,7 +15,7 @@ function ProtectedRoutes() {
   const location = useLocation()
   if (loading) return <div className="loading" role="status">Проверка сессии…</div>
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
-  return <Layout />
+  return <UploadProvider key={user.id}><Layout /></UploadProvider>
 }
 function RoleBoundary() {
   const { user } = useSession()

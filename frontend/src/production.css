@@ -178,3 +178,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .media-viewport--pan { cursor: grab; user-select: none; }
 .media-viewport--pan:active { cursor: grabbing; }
 .media-controls label { font-variant-numeric: tabular-nums; }
+.upload-transfer { display: grid; gap: 8px; padding: 14px; margin-bottom: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow-wrap: anywhere; font-size: 13px; }
+.upload-transfer progress { width: 100%; height: 8px; accent-color: var(--primary); }
+.upload-transfer [role="alert"] { color: #a12929; }

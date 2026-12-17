@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
+import { UploadProvider } from '../src/components/UploadProvider'
 import { FramePreview, RecognitionPage } from '../src/pages/RecognitionPage'
 import { api } from '../src/api/client'
 import { managementApi } from '../src/api/management'
@@ -29,7 +30,7 @@ function prepare() {
   vi.spyOn(api, 'getRecognitionUploads').mockResolvedValue([])
   vi.spyOn(api, 'getRecognitionEvaluationSummary').mockResolvedValue({ checked_materials: 0, within_tolerance_count: 0, mean_absolute_error: null, median_absolute_error: null, max_absolute_error: null, mean_relative_error: null })
   vi.spyOn(managementApi, 'capabilities').mockResolvedValue({ profile: 'server_inference', formats: ['png'], max_size_bytes: 1000, max_pixels: 1000000, max_duration_seconds: 10, max_video_dimension: 1920, sample_rate_fps: { min: .1, max: 10 }, confidence: { min: .05, max: .95 } })
-  render(<MemoryRouter><RecognitionPage /></MemoryRouter>)
+  render(<MemoryRouter><UploadProvider><RecognitionPage /></UploadProvider></MemoryRouter>)
   fireEvent.click(screen.getByRole('button', { name: 'Добавить материал' }))
 }
 it('waits for capabilities, rejects oversized file, and never submits it', async () => {
@@ -52,7 +53,8 @@ it('reuses the idempotency key after an uncertain network result', async () => {
   await screen.findByText('Соединение прервано')
   expect(upload).toHaveBeenCalledOnce()
   const key = upload.mock.calls[0][0].idempotency_key
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Отправить' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить отправку' }))
   await waitFor(() => expect(upload).toHaveBeenCalledTimes(2))
   expect(upload.mock.calls[1][0].idempotency_key).toBe(key)
   expect(key).toMatch(/^[a-f\d-]{36}$/)
@@ -70,7 +72,7 @@ it('opens one selected session, switches annotation and chooses another recordin
   const media = vi.spyOn(api, 'getRecognitionUploadMedia').mockImplementation(async id => ({
     source_url: '/source/' + id, annotated_url: '/frame/' + id, annotated_unavailable_reason: null, source_unavailable_reason: null, expires_in_seconds: 120,
   }))
-  render(<MemoryRouter><RecognitionPage /></MemoryRouter>)
+  render(<MemoryRouter><UploadProvider><RecognitionPage /></UploadProvider></MemoryRouter>)
   const first = await screen.findByRole('button', { name: /Занятие №8/ })
   expect(media).not.toHaveBeenCalled()
   fireEvent.click(first)

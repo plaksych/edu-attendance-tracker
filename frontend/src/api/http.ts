@@ -20,13 +20,39 @@ const messages: Record<number, string> = {
   429: 'Слишком много запросов. Повторите попытку позже.',
 }
 
-export async function requestResponse(path: string, init: RequestInit = {}): Promise<Response> {
+type RequestOptions = RequestInit & { onProgress?: (percent: number) => void }
+
+function sendForm(path: string, headers: Headers, body: FormData, progress: (percent: number) => void) {
+  // Fetch does not expose multipart upload progress. Keep common auth and error handling below.
+  return new Promise<Response>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', API_BASE + path)
+    xhr.withCredentials = true
+    headers.forEach((value, name) => xhr.setRequestHeader(name, value))
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable && event.total) progress(Math.floor(event.loaded * 100 / event.total))
+    }
+    xhr.upload.onload = () => progress(100)
+    xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(new Error('Upload interrupted'))
+    xhr.onload = () => {
+      const responseHeaders = new Headers()
+      const requestId = xhr.getResponseHeader('X-Request-ID')
+      if (requestId) responseHeaders.set('X-Request-ID', requestId)
+      resolve(new Response(xhr.status === 204 ? null : xhr.responseText, { status: xhr.status, headers: responseHeaders }))
+    }
+    xhr.send(body)
+  })
+}
+
+export async function requestResponse(path: string, init: RequestOptions = {}): Promise<Response> {
   const headers = new Headers(init.headers)
   const method = (init.method ?? 'GET').toUpperCase()
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrfToken) headers.set('X-CSRF-Token', csrfToken)
   let response: Response
   try {
-    response = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'include' })
+    response = init.onProgress && method === 'POST' && init.body instanceof FormData
+      ? await sendForm(path, headers, init.body, init.onProgress)
+      : await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'include' })
   } catch {
     throw new ApiError(0, 'Сервер недоступен. Проверьте соединение и повторите попытку.')
   }
@@ -63,7 +89,7 @@ export async function requestResponse(path: string, init: RequestInit = {}): Pro
   return response
 }
 
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
   const response = await requestResponse(path, init)
   if (response.status === 204) return undefined as T
   const body = await response.text()
