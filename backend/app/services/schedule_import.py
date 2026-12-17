@@ -19,6 +19,7 @@ from openpyxl import Workbook, load_workbook
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
+from app.core.classrooms import excluded_classroom, normalize_classroom
 from app.models import Classroom, Discipline, Group, Schedule, Teacher, WeekType
 from app.schemas.schedule import ScheduleImportResult
 
@@ -172,7 +173,13 @@ def import_schedule(db: DbSession, file: BinaryIO) -> ScheduleImportResult:
             group_name = str(row[columns["group"]]).strip()
             teacher_name = str(row[columns["teacher"]]).strip()
             discipline_name = str(row[columns["discipline"]]).strip()
-            classroom_number = str(row[columns["classroom"]]).strip()
+            raw_room = row[columns["classroom"]]
+            classroom_number = normalize_classroom(
+                str(raw_room) if raw_room is not None else None
+            )
+            if excluded_classroom(classroom_number):
+                skipped += 1
+                continue
             weekday = _parse_weekday(row[columns["weekday"]])
             starts_at = _parse_time(row[columns["starts_at"]])
             ends_at = _parse_time(row[columns["ends_at"]])
@@ -189,7 +196,11 @@ def import_schedule(db: DbSession, file: BinaryIO) -> ScheduleImportResult:
             group = _get_or_create(db, Group, {"name": group_name})
             teacher = _get_or_create(db, Teacher, {"full_name": teacher_name})
             discipline = _get_or_create(db, Discipline, {"name": discipline_name})
-            classroom = _get_or_create(db, Classroom, {"number": classroom_number})
+            classroom = (
+                _get_or_create(db, Classroom, {"number": classroom_number})
+                if classroom_number
+                else None
+            )
 
             duplicate = db.scalars(
                 select(Schedule).where(
@@ -208,7 +219,7 @@ def import_schedule(db: DbSession, file: BinaryIO) -> ScheduleImportResult:
                     group_id=group.id,
                     teacher_id=teacher.id,
                     discipline_id=discipline.id,
-                    classroom_id=classroom.id,
+                    classroom_id=classroom.id if classroom else None,
                     weekday=weekday,
                     starts_at=starts_at,
                     ends_at=ends_at,

@@ -1,5 +1,6 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.classrooms import require_classroom
 from app.models.enums import CameraAggregationMode
 from app.schemas.cameras import ClassroomCameraRead
 
@@ -140,6 +141,8 @@ class ClassroomBase(BaseModel):
 
 
 class ClassroomCreate(ClassroomBase):
+    _validate_room = field_validator("number")(require_classroom)
+
     model_config = ConfigDict(
         json_schema_extra={
             "example": {"number": "302", "capacity": 40, "aggregation_mode": "single"}

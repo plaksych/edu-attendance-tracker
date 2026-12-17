@@ -7,10 +7,11 @@ from hashlib import sha256
 import json
 
 from openpyxl import load_workbook
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import joinedload
 
+from app.core.classrooms import excluded_classroom, normalize_classroom
 from app.core.config import settings
 from app.models import (
     Classroom,
@@ -39,6 +40,8 @@ class Lesson(BaseModel):
     lesson_type: str | None = Field(default=None, max_length=20)
     on_date: date | None = None
     week_phase: int | None = Field(default=None, ge=1, le=4)
+
+    _normalize_room = field_validator("classroom")(normalize_classroom)
 
     @model_validator(mode="after")
     def valid_times(self):
@@ -121,6 +124,7 @@ def _parse_rows(rows):
 
     columns = schedule_import._map_headers(header)
     lessons, errors = [], []
+    excluded = defaultdict(list)
     for number, row in enumerate(rows, 2):
         if not any(v is not None for v in row):
             continue
@@ -130,6 +134,9 @@ def _parse_rows(rows):
                 values[key] = (
                     str(values[key]).strip() if values.get(key) is not None else None
                 )
+            if excluded_classroom(values["classroom"]):
+                excluded["Исключённые аудитории"].append(number)
+                continue
             values["weekday"] = schedule_import._parse_weekday(values["weekday"])
             values["starts_at"] = schedule_import._parse_time(values["starts_at"])
             values["ends_at"] = schedule_import._parse_time(values["ends_at"])
@@ -142,7 +149,7 @@ def _parse_rows(rows):
             errors.append(
                 f"Строка {number}: некорректное значение ({type(exc).__name__})"
             )
-    return ParsedImport(lessons, errors)
+    return ParsedImport(lessons, errors, excluded=dict(excluded))
 
 
 def _export_date(value):
@@ -195,6 +202,10 @@ def _parse_export(rows, columns):
                     "lesson_type",
                 )
             }
+            if excluded_classroom(details["classroom"]):
+                excluded["Исключённые аудитории"].append(number)
+                continue
+            details["classroom"] = normalize_classroom(details["classroom"])
             on_date = _export_date(values["date"])
             weekday = (
                 on_date.isoweekday()

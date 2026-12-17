@@ -1,7 +1,8 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.classrooms import require_classroom
 from app.models.enums import CameraRole
 
 
@@ -45,6 +46,8 @@ class CameraCreate(CameraBase):
 
 
 class CameraCommission(CameraCreate):
+    _validate_room = field_validator("classroom_number")(require_classroom)
+
     classroom_number: str = Field(min_length=1, max_length=50)
 
 

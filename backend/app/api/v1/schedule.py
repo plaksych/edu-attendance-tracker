@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession, joinedload
 from pydantic import BaseModel, Field
 
+from app.core.classrooms import excluded_classroom
 from app.core.database import get_db
 from app.models import CalendarException, Schedule, Session, UnscheduledLesson
 from app.schemas.schedule import (
@@ -268,7 +269,7 @@ def preview_import(
             lessons = parsed.lessons
             accepted, skipped, conflicts = import_preview.conflicts(db, lessons)
             errors = parsed.errors + conflicts
-            excluded, skipped_at_preview = {}, 0
+            excluded, skipped_at_preview = parsed.excluded, 0
             unscheduled, overlapping_rows = [], []
         else:
             accepted, unscheduled, excluded, overlapping_rows = (
@@ -340,6 +341,11 @@ def confirm_import(preview_id: str, request: Request, db: DbSession = Depends(ge
         )
     if utc(preview.expires_at) <= datetime.now(timezone.utc):
         raise HTTPException(409, "Предпросмотр истёк; загрузите файл повторно")
+    if any(
+        excluded_classroom(row.get("classroom"))
+        for row in data["lessons"] + data.get("unscheduled", [])
+    ):
+        raise HTTPException(409, "Правила импорта изменились. Загрузите файл повторно.")
     lessons = [import_preview.Lesson.model_validate(row) for row in data["lessons"]]
     from_export = data.get("from_export", False)
     unscheduled = []

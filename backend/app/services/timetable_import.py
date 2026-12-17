@@ -24,6 +24,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
+from app.core.classrooms import excluded_classroom, normalize_classroom
 from app.models import Classroom, Discipline, Group, Schedule, Teacher, WeekType
 from app.schemas.schedule import ScheduleImportResult
 
@@ -179,8 +180,8 @@ def _split_room_text(text: str) -> tuple[str | None, str | None]:
     if tokens and tokens[-1].rstrip(".").lower() in LESSON_TYPES:
         lesson_type = tokens[-1].rstrip(".") + "."
         room = " ".join(tokens[:-1])
-        return room or None, lesson_type
-    return text, None
+        return normalize_classroom(room), lesson_type
+    return normalize_classroom(text), None
 
 
 def _slot_row_spans(sheet: _Sheet, header_row: int) -> list[tuple[int, int, int]]:
@@ -271,7 +272,7 @@ def parse_sheets(sheets: Iterable[Worksheet]) -> tuple[list[ParsedLesson], list[
 
                     discipline, teacher = _split_lesson_text(text)
                     room, lesson_type = _split_room_text(sheet.text(cell_top, room_col))
-                    if not discipline:
+                    if not discipline or excluded_classroom(room):
                         continue
                     lessons.append(
                         ParsedLesson(

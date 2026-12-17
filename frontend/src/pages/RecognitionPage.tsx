@@ -1,3 +1,4 @@
+import { ClassroomSearch } from '../components/ClassroomSearch'
 import { FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, isStaticData } from '../api/client'
@@ -233,12 +234,8 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
               chooseLesson('')
             }} />
           </label>
-          <label className="field">Аудитория
-            <select required className="select" value={room} onChange={e => { setRoom(e.target.value); chooseLesson('') }}>
-              <option value="">Выберите аудиторию</option>
-              {Array.from(rooms, ([id, number]) => <option key={id} value={id}>{number}</option>)}
-            </select>
-          </label>
+          <ClassroomSearch key={day} rooms={rooms} value={room}
+            onChange={id => { setRoom(id); chooseLesson('') }} />
           <label className="field upload-span">Занятие
             <select required className="select" disabled={!room} value={sessionId} onChange={e => chooseLesson(e.target.value)}>
               <option value="">Выберите занятие</option>
