@@ -2062,7 +2062,7 @@ export interface components {
             /**
              * Confidence Threshold
              * @description Минимальная уверенность детектора
-             * @example 0.22
+             * @example 0.7
              */
             confidence_threshold: number;
             /** Error */

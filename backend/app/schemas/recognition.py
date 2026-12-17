@@ -21,7 +21,7 @@ class RecognitionUploadJobRead(BaseModel):
         description="Частота выборки кадров у видео", examples=[1.0]
     )
     confidence_threshold: float = Field(
-        description="Минимальная уверенность детектора", examples=[0.22]
+        description="Минимальная уверенность детектора", examples=[0.7]
     )
     started_at: datetime | None
     finished_at: datetime | None

@@ -70,7 +70,7 @@ class CaptureTask:
 class Database:
     """Обёртка над соединением psycopg2 с реконнектом и потокобезопасностью."""
 
-    def __init__(self, dsn: str, confidence_threshold: float = 0.22) -> None:
+    def __init__(self, dsn: str, confidence_threshold: float = 0.7) -> None:
         self._confidence_threshold = confidence_threshold
         self._dsn = dsn
         self._lock = threading.Lock()

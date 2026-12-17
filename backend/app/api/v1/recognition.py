@@ -408,7 +408,7 @@ def retry(upload_id: int, request: Request, db: DbSession = Depends(get_db)):
         model_name=old.model_name,
         model_version=old.model_version,
         sample_rate_fps=old.sample_rate_fps,
-        confidence_threshold=old.confidence_threshold,
+        confidence_threshold=settings.recognition_confidence_threshold,
     )
     upload.jobs.append(job)
     db.flush()

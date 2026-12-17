@@ -62,13 +62,16 @@ export function FramePreview({ upload, media, refresh }: { upload: RecognitionUp
   return (
     <>{broken.length > 0 && <p role="alert">Не удалось открыть {broken.includes(frame ?? '') ? 'размеченный кадр' : 'исходный файл'}. <button className="btn btn--ghost btn--sm" onClick={refresh}>Обновить ссылки</button></p>}
     {source ? <><div className="media-controls">
-      {!isStaticData && frame && original && !broken.length && <label><input type="checkbox" checked={showFrame} onChange={e => setAnnotated(e.target.checked)} /> Разметка</label>}
+      {!isStaticData && frame && original && !broken.length && <div className="preview-switch" role="group" aria-label="Вид кадра">
+        <button type="button" aria-pressed={!showFrame} onClick={() => setAnnotated(false)}>Оригинал</button>
+        <button type="button" aria-pressed={showFrame} onClick={() => setAnnotated(true)}>Разметка</button>
+      </div>}
       {!isStaticData && <span>{showFrame ? 'Размеченный кадр' : video ? 'Исходное видео' : 'Исходное изображение'}</span>}
       <label>Масштаб <input aria-label="Масштаб кадра" type="range" min="1" max="3" step="0.25" value={zoom} onChange={e => setZoom(Number(e.target.value))} /></label>
       <button className="btn btn--ghost btn--sm" onClick={() => setZoom(1)}>Сбросить масштаб</button>
     </div><div className="media-viewport"><div className="recognition-frame" style={{ width: `${zoom * 100}%`, maxWidth: 'none' }}>
       {video ? <video src={source} controls preload="metadata" onError={failed} aria-label={upload.filename} /> :
-        <img src={source} onError={failed} alt={`${isStaticData ? 'Синтетическая схема, не результат инференса' : showFrame ? 'Контрольный кадр' : 'Исходное изображение'}: ${upload.label ?? upload.filename}`} />}
+        <img key={source} src={source} onError={failed} alt={`${isStaticData ? 'Синтетическая схема, не результат инференса' : showFrame ? 'Контрольный кадр' : 'Исходное изображение'}: ${upload.label ?? upload.filename}`} />}
     </div></div></> : <div className="recognition-frame__empty">{media?.source_unavailable_reason ?? media?.annotated_unavailable_reason ?? 'Предпросмотр недоступен'}</div>}</>
   )
 }
@@ -306,7 +309,7 @@ export function RecognitionPage() {
   const [uploads, setUploads] = useState<RecognitionUpload[] | null>(null)
   const [summary, setSummary] = useState<RecognitionEvaluationSummary | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [media, setMedia] = useState<RecognitionUploadMedia | null>(null)
+  const [media, setMedia] = useState<(RecognitionUploadMedia & { uploadId: number; jobId: number }) | null>(null)
   const [loadingMedia, setLoadingMedia] = useState(false)
   const [mediaError, setMediaError] = useState<string | null>(null)
   const [mediaRevision, setMediaRevision] = useState(0)
@@ -323,7 +326,7 @@ export function RecognitionPage() {
       ])
       setUploads(items)
       setSummary(nextSummary)
-      setSelectedId((current) => current ?? items[0]?.id ?? null)
+      setSelectedId(current => items.some(item => item.id === current) ? current : isStaticData ? items[0]?.id ?? null : null)
       setError(null)
     } catch (requestError) {
       setError((requestError as Error).message)
@@ -334,22 +337,59 @@ export function RecognitionPage() {
     void load()
   }, [load])
 
-  const selected = uploads?.find((item) => item.id === selectedId) ?? uploads?.[0] ?? null
+  const selected = uploads?.find(item => item.id === selectedId) ?? null
+  const groups = new Map<string, RecognitionUpload[]>()
+  for (const item of uploads ?? []) {
+    const key = item.session_id ? 'session-' + item.session_id : 'file-' + item.id
+    const group = groups.get(key)
+    if (group) group.push(item)
+    else groups.set(key, [item])
+  }
+  const selectedGroup = selected?.session_id ? groups.get('session-' + selected.session_id) : null
+  const currentMedia = media && media.uploadId === selected?.id && media.jobId === selected.job.id ? media : null
 
   useEffect(() => {
     if (!selected) {
+      setLoadingMedia(false)
       setMedia(null)
       return
     }
     setLoadingMedia(true)
     setMediaError(null)
     setMedia(null)
-    let active = true
+    const controller = new AbortController()
+    const urls: string[] = []
+    const { signal } = controller
+    // Keep only this selection in memory. Signed links expire even while the viewer is open.
+    async function imageUrl(url: string | null) {
+      if (!url?.startsWith('/_media/')) return url
+      try {
+        const response = await fetch(url, { signal, credentials: 'omit', cache: 'no-store' })
+        if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) return url
+        const blob = await response.blob()
+        if (signal.aborted) return null
+        const local = URL.createObjectURL(blob)
+        urls.push(local)
+        return local
+      } catch {
+        return url
+      }
+    }
     api.getRecognitionUploadMedia(selected.id)
-      .then(value => { if (active) setMedia(value) })
-      .catch(() => { if (active) setMediaError('Не удалось получить ссылки на медиафайлы.') })
-      .finally(() => { if (active) setLoadingMedia(false) })
-    return () => { active = false }
+      .then(async value => {
+        if (signal.aborted) return
+        const [annotated_url, source_url] = await Promise.all([
+          imageUrl(value.annotated_url),
+          selected.media_type === 'video' ? value.source_url : imageUrl(value.source_url),
+        ])
+        if (!signal.aborted) setMedia({ ...value, annotated_url, source_url, uploadId: selected.id, jobId: selected.job.id })
+      })
+      .catch(() => { if (!signal.aborted) setMediaError('Не удалось получить ссылки на медиафайлы.') })
+      .finally(() => { if (!signal.aborted) setLoadingMedia(false) })
+    return () => {
+      controller.abort()
+      urls.forEach(url => URL.revokeObjectURL(url))
+    }
   }, [selected?.id, selected?.job.status, selected?.job.id, mediaRevision])
 
   useEffect(() => {
@@ -402,7 +442,7 @@ export function RecognitionPage() {
         <div className="card recognition-list">
           <div className="recognition-list__head">
             <div>
-              <h2>Материалы</h2>
+              <h2>Занятия и материалы</h2>
               <span>{uploads?.length ?? 0} в журнале</span>
             </div>
           </div>
@@ -412,20 +452,26 @@ export function RecognitionPage() {
             <div className="empty">Материалы ещё не добавлены</div>
           ) : (
             <div className="recognition-list__items">
-              {uploads.map((upload) => {
+              {Array.from(groups, ([key, group]) => {
+                const current = group.find(item => item.id === selectedId)
+                const upload = current ?? group[0]
                 const result = upload.job.result
                 const active = upload.id === selected?.id
                 return (
                   <button
                     type="button"
                     className={`recognition-item${active ? ' recognition-item--active' : ''}`}
-                    key={upload.id}
-                    onClick={() => setSelectedId(upload.id)}
+                    key={key}
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (active) setMediaRevision(n => n + 1)
+                      else setSelectedId(upload.id)
+                    }}
                   >
                     <span className="recognition-item__icon">{upload.media_type === 'video' ? <IconVideo /> : <IconImage />}</span>
                     <span className="recognition-item__body">
                       <span className="recognition-item__title">{upload.label ?? upload.filename}</span>
-                      <span className="recognition-item__meta">{upload.filename} · {fmtBytes(upload.size_bytes)}</span>
+                      <span className="recognition-item__meta">{upload.session_id ? `Занятие №${upload.session_id} · материалов: ${group.length}` : upload.filename}</span>
                     </span>
                     <span className="recognition-item__result">
                       <Status status={upload.job.status} />
@@ -449,7 +495,14 @@ export function RecognitionPage() {
                 <Status status={selected.job.status} />
               </div>
               {selected.job.result ? <ProvenanceBadge source={selected.provenance} /> : <span className="provenance">Серверная обработка · результат ещё не получен</span>}
-              {loadingMedia ? <div className="loading">Загрузка кадра…</div> : mediaError ? <div role="alert">{mediaError} <button className="btn btn--ghost" onClick={() => setMediaRevision(n => n + 1)}>Повторить</button></div> : <FramePreview key={selected.id} upload={selected} media={media} refresh={() => setMediaRevision(n => n + 1)} />}
+              {selectedGroup && selectedGroup.length > 1 && <label className="field">Материал занятия
+                <select className="select" value={selected.id} onChange={e => setSelectedId(Number(e.target.value))}>
+                  {selectedGroup.map(item => <option key={item.id} value={item.id}>
+                    {item.recorded_at && fmtClock(item.recorded_at)} · {item.filename}
+                  </option>)}
+                </select>
+              </label>}
+              {loadingMedia || (!currentMedia && !mediaError) ? <div className="loading">Загрузка кадра…</div> : mediaError ? <div role="alert">{mediaError} <button className="btn btn--ghost" onClick={() => setMediaRevision(n => n + 1)}>Повторить</button></div> : <FramePreview key={`frame-${selected.id}-${selected.job.id}`} upload={selected} media={currentMedia} refresh={() => setMediaRevision(n => n + 1)} />}
               <div className="recognition-inspector__facts">
                 <span>{selected.media_type === 'video' ? 'Видео' : 'Изображение'} · {fmtBytes(selected.size_bytes)}</span>
                 {selected.session_id && <Link to={`/sessions/${selected.session_id}`}>Занятие №{selected.session_id}
@@ -482,11 +535,11 @@ export function RecognitionPage() {
               <div className="recognition-inspector__footer">
                 {!isStaticData && <span>Материал № {selected.id}</span>}
                 <span>Создано {fmtClock(selected.created_at)}</span>
-                {selected.media_type === 'video' && media?.source_url && <a href={media.source_url} target="_blank" rel="noopener noreferrer">Открыть видео</a>}
+                {selected.media_type === 'video' && currentMedia?.source_url && <a href={currentMedia.source_url} target="_blank" rel="noopener noreferrer">Открыть видео</a>}
               </div>
-              {!isStaticData && <RecognitionHistory key={selected.id} uploadId={selected.id} jobId={selected.job.id} hasResult={!!selected.job.result} />}
+              {!isStaticData && <RecognitionHistory key={`history-${selected.id}`} uploadId={selected.id} jobId={selected.job.id} hasResult={!!selected.job.result} />}
             </>
-          ) : <div className="empty">Выберите материал</div>}
+          ) : <div className="empty">Выберите занятие или материал в списке, чтобы открыть кадр.</div>}
         </div>
       </section>
 

@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     upload_max_duration_seconds: int = 1200
     upload_max_video_dimension: int = 3840
     upload_probe_timeout_seconds: int = 10
-    recognition_confidence_threshold: float = Field(default=0.22, ge=0.05, le=0.95)
+    recognition_confidence_threshold: float = Field(default=0.7, ge=0.05, le=0.95)
     recognition_model_name: str = "yolov8n"
     recognition_model_version: str = "8"
 

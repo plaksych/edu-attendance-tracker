@@ -5178,7 +5178,7 @@
             "title": "Confidence Threshold",
             "description": "Минимальная уверенность детектора",
             "examples": [
-              0.22
+              0.7
             ]
           },
           "started_at": {

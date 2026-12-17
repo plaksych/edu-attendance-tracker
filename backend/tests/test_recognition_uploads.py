@@ -176,7 +176,7 @@ def test_manual_recording_bound_to_lesson(world):
             stamp = stamp.astimezone(ZoneInfo("Europe/Moscow"))
         assert stamp.replace(tzinfo=None) == datetime(2026, 9, 23, 9, 10)
         assert response.json()["measurement_id"] == 1
-        assert response.json()["job"]["confidence_threshold"] == 0.22
+        assert response.json()["job"]["confidence_threshold"] == 0.7
         assert send().json()["id"] == response.json()["id"]
         assert send(key="duplicate").status_code == 409
         assert client.get("/api/v1/sessions/1").json()["measurements"][0]["has_upload"]

@@ -57,3 +57,31 @@ it('reuses the idempotency key after an uncertain network result', async () => {
   expect(upload.mock.calls[1][0].idempotency_key).toBe(key)
   expect(key).toMatch(/^[a-f\d-]{36}$/)
 })
+
+it('opens one selected session, switches annotation and chooses another recording', async () => {
+  const items = [1, 2, 3].map(id => ({
+    id, session_id: id === 3 ? 9 : 8, filename: 'room-' + id + '.png', size_bytes: 45,
+    media_type: 'image', created_at: '2026-12-17T09:00:00Z',
+    job: { id, status: 'failed', result: null },
+  } as RecognitionUpload))
+  vi.spyOn(api, 'getRecognitionUploads').mockResolvedValue(items)
+  vi.spyOn(api, 'getRecognitionEvaluationSummary').mockResolvedValue({ checked_materials: 0, within_tolerance_count: 0, mean_absolute_error: null, median_absolute_error: null, max_absolute_error: null, mean_relative_error: null })
+  vi.spyOn(managementApi, 'history').mockResolvedValue({ jobs: [], corrections: [] })
+  const media = vi.spyOn(api, 'getRecognitionUploadMedia').mockImplementation(async id => ({
+    source_url: '/source/' + id, annotated_url: '/frame/' + id, annotated_unavailable_reason: null, source_unavailable_reason: null, expires_in_seconds: 120,
+  }))
+  render(<MemoryRouter><RecognitionPage /></MemoryRouter>)
+  const first = await screen.findByRole('button', { name: /Занятие №8/ })
+  expect(media).not.toHaveBeenCalled()
+  fireEvent.click(first)
+  expect(await screen.findByRole('img')).toHaveAttribute('src', '/frame/1')
+  fireEvent.click(screen.getByRole('button', { name: 'Оригинал' }))
+  expect(screen.getByRole('img')).toHaveAttribute('src', '/source/1')
+  fireEvent.click(screen.getByRole('button', { name: 'Разметка' }))
+  expect(screen.getByRole('img')).toHaveAttribute('src', '/frame/1')
+  fireEvent.change(screen.getByLabelText('Материал занятия'), { target: { value: '2' } })
+  expect(await screen.findByRole('img')).toHaveAttribute('src', '/frame/2')
+  fireEvent.click(screen.getByRole('button', { name: /Занятие №9/ }))
+  expect(await screen.findByRole('img')).toHaveAttribute('src', '/frame/3')
+  expect(screen.queryByLabelText('Материал занятия')).toBeNull()
+})
