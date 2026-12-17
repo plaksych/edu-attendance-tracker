@@ -70,7 +70,8 @@ class CaptureTask:
 class Database:
     """Обёртка над соединением psycopg2 с реконнектом и потокобезопасностью."""
 
-    def __init__(self, dsn: str) -> None:
+    def __init__(self, dsn: str, confidence_threshold: float = 0.22) -> None:
+        self._confidence_threshold = confidence_threshold
         self._dsn = dsn
         self._lock = threading.Lock()
         self._conn: psycopg2.extensions.connection | None = None
@@ -277,11 +278,11 @@ class Database:
                 return cur.fetchone() is not None
             cur.execute(
                 """
-                INSERT INTO recognition_jobs (camera_capture_id)
-                VALUES (%s)
+                INSERT INTO recognition_jobs (camera_capture_id, confidence_threshold)
+                VALUES (%s, %s)
                 ON CONFLICT (camera_capture_id) DO NOTHING
                 """,
-                (capture_id,),
+                (capture_id, self._confidence_threshold),
             )
             return True
 

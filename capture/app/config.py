@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     camera_encryption_key: str = ""
 
     # Группа камер, которую обслуживает этот экземпляр воркера
+    recognition_confidence_threshold: float = Field(default=0.22, ge=0.05, le=0.95)
     capture_group: str = "default"
     worker_id: str = Field(default_factory=_default_worker_id)
 

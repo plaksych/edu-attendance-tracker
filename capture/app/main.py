@@ -231,7 +231,7 @@ def main() -> None:
     signal.signal(signal.SIGTERM, handle_signal)
     signal.signal(signal.SIGINT, handle_signal)
 
-    db = Database(settings.database_url)
+    db = Database(settings.database_url, settings.recognition_confidence_threshold)
     storage = Storage(settings)
     storage.check_bucket()
 

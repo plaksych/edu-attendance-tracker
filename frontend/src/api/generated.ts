@@ -1050,10 +1050,9 @@ export interface components {
             classroom_id?: number | null;
             /**
              * Confidence Threshold
-             * @description Минимальная уверенность детектора
-             * @default 0.35
+             * @description Только для калибровки администратором. По умолчанию используется настройка сервера.
              */
-            confidence_threshold: number;
+            confidence_threshold?: number | null;
             /**
              * File
              * @description Видео или изображение
@@ -2063,7 +2062,7 @@ export interface components {
             /**
              * Confidence Threshold
              * @description Минимальная уверенность детектора
-             * @example 0.35
+             * @example 0.22
              */
             confidence_threshold: number;
             /** Error */

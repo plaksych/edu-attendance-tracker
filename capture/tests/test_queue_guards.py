@@ -43,7 +43,7 @@ class CaptureQueueGuardTests(unittest.TestCase):
     def database(self, rowcounts: list[int]) -> tuple[Database, Cursor]:
         cursor = Cursor(rowcounts)
         connection = Connection(cursor)
-        database = Database("postgresql://unused")
+        database = Database("postgresql://unused", 0.27)
         database._connection = lambda: connection  # type: ignore[method-assign]
         return database, cursor
 
@@ -75,6 +75,7 @@ class CaptureQueueGuardTests(unittest.TestCase):
         self.assertTrue(completed)
         self.assertEqual(len(cursor.calls), 2)
         self.assertIn("INSERT INTO recognition_jobs", cursor.calls[1][0])
+        self.assertEqual(cursor.calls[1][1], (15, 0.27))
 
 
 if __name__ == "__main__":

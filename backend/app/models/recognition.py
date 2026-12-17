@@ -18,6 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import JSONB
 
+from app.core.config import settings
 from app.core.database import Base
 from app.models.enums import RecognitionMediaType, RecognitionStatus
 
@@ -89,7 +90,9 @@ class RecognitionJob(Base):
     model_name: Mapped[str] = mapped_column(String(100), default="yolov8n")
     model_version: Mapped[str] = mapped_column(String(100), default="8")
     sample_rate_fps: Mapped[float] = mapped_column(Float, default=1.0)
-    confidence_threshold: Mapped[float] = mapped_column(Float, default=0.35)
+    confidence_threshold: Mapped[float] = mapped_column(
+        Float, default=lambda: settings.recognition_confidence_threshold
+    )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(Text)

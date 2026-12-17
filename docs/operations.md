@@ -188,3 +188,12 @@ CSP допускает WASM и blob workers; `style-src unsafe-inline` пока 
 Runbooks: [release/rollback](runbooks/release.md), [backup/restore](runbooks/backup-restore.md),
 [очередь и S3](runbooks/queue-storage.md). Лицензии и результаты audit:
 [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md).
+
+## Порог распознавания людей
+
+Для установки ЛГТУ администратор задаёт в `/etc/attendance-lgtu/preview/production.env`
+параметр `RECOGNITION_CONFIDENCE_THRESHOLD=0.22` и выполняет `./deploy update` из каталога проекта.
+Допустимы значения от 0.05 до 0.95. Если ключ отсутствует, используется 0.22.
+Параметр действует на новые загрузки и записи камер. При повторной обработке сохраняется
+порог исходного задания. Для сравнения порогов администратор может выполнить
+`./deploy calibrate` с фотографией и эталонным числом людей. Эта команда не меняет конфигурацию.

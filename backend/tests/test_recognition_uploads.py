@@ -165,6 +165,7 @@ def test_manual_recording_bound_to_lesson(world):
             return_value=("private", "demo.mp4"),
         ) as store,
     ):
+        assert send(confidence_threshold="0.5").status_code == 403
         assert send(classroom_id=2).status_code == 422
         assert send(recording_time="11:00").status_code == 422
         assert send(session_id=2, classroom_id=2).status_code == 422
@@ -175,7 +176,35 @@ def test_manual_recording_bound_to_lesson(world):
             stamp = stamp.astimezone(ZoneInfo("Europe/Moscow"))
         assert stamp.replace(tzinfo=None) == datetime(2026, 9, 23, 9, 10)
         assert response.json()["measurement_id"] == 1
+        assert response.json()["job"]["confidence_threshold"] == 0.22
         assert send().json()["id"] == response.json()["id"]
         assert send(key="duplicate").status_code == 409
         assert client.get("/api/v1/sessions/1").json()["measurements"][0]["has_upload"]
         store.assert_called_once()
+
+
+def test_upload_threshold_config_and_admin_calibration(world, monkeypatch):
+    from app.core.config import settings
+    from test_access import login
+
+    client, _ = world
+    monkeypatch.setattr(settings, "recognition_confidence_threshold", 0.29)
+    headers = login(client, "admin")
+    image = BytesIO()
+    Image.new("RGB", (32, 32)).save(image, format="PNG")
+    for key, fields, expected in [
+        ("configured", {}, 0.29),
+        ("calibration", {"confidence_threshold": "0.5"}, 0.5),
+    ]:
+        with patch(
+            "app.services.recognition_uploads.store_upload",
+            return_value=("private", key),
+        ):
+            response = client.post(
+                "/api/v1/recognition/uploads",
+                headers={**headers, "Idempotency-Key": key},
+                files={"file": ("sample.png", image.getvalue(), "image/png")},
+                data=fields,
+            )
+        assert response.status_code == 202, response.text
+        assert response.json()["job"]["confidence_threshold"] == expected

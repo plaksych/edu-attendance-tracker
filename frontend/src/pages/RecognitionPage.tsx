@@ -118,7 +118,6 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
   const [label, setLabel] = useState('')
   const [reference, setReference] = useState('')
   const [sampleRate, setSampleRate] = useState('1')
-  const [confidence, setConfidence] = useState('0.35')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -172,7 +171,7 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
     setSaving(true)
     pending.current = true
     setError(null)
-    const fingerprint = JSON.stringify([file.name, file.size, file.lastModified, label, reference, sampleRate, confidence, sessionId, measurementId, room, time, day])
+    const fingerprint = JSON.stringify([file.name, file.size, file.lastModified, label, reference, sampleRate, sessionId, measurementId, room, time, day])
     if (submission.current?.fingerprint !== fingerprint) submission.current = { fingerprint, key: crypto.randomUUID() }
     try {
       const upload = await api.uploadRecognition({
@@ -185,7 +184,6 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
         label: label.trim() || undefined,
         reference_people_count: referencePeopleCount,
         sample_rate_fps: Number(sampleRate),
-        confidence_threshold: Number(confidence),
       })
       onCreated(upload)
       onClose()
@@ -294,10 +292,6 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
           <div className="field">
             <label htmlFor="recognition-rate">Выборка, кадр/с</label>
             <input id="recognition-rate" className="input" required type="number" min={capabilities?.sample_rate_fps.min} max={capabilities?.sample_rate_fps.max} step="0.1" value={sampleRate} onChange={(event) => setSampleRate(event.target.value)} />
-          </div>
-          <div className="field">
-            <label htmlFor="recognition-confidence">Порог</label>
-            <input id="recognition-confidence" className="input" required type="number" min={capabilities?.confidence.min} max={capabilities?.confidence.max} step="0.01" value={confidence} onChange={(event) => setConfidence(event.target.value)} />
           </div>
         </div>
         {error && <div className="alert alert--error">{error}</div>}
@@ -463,7 +457,6 @@ export function RecognitionPage() {
                 <span>{selected.media_type === 'video' ? 'Видео' : 'Изображение'} · {fmtBytes(selected.size_bytes)}</span>
                 {selected.session_id && <Link to={`/sessions/${selected.session_id}`}>Занятие №{selected.session_id}
                   {selected.recorded_at && ` · ${fmtClock(selected.recorded_at)}`}</Link>}
-                <span>порог {selected.job.confidence_threshold.toFixed(2)}</span>
                 <span>модель {selected.job.model_name} v{selected.job.model_version}</span>
               </div>
               {selected.job.result && (

@@ -84,11 +84,11 @@ def create_upload(
         le=10.0,
         description="Кадров в секунду для видео; для изображения не используется",
     ),
-    confidence_threshold: float = Form(
-        default=0.35,
+    confidence_threshold: float | None = Form(
+        default=None,
         ge=0.05,
         le=0.95,
-        description="Минимальная уверенность детектора",
+        description="Только для калибровки администратором. По умолчанию используется настройка сервера.",
     ),
     label: str | None = Form(
         default=None,
@@ -107,6 +107,12 @@ def create_upload(
     measurement_id: int | None = Form(default=None),
     db: DbSession = Depends(get_db),
 ):
+    if confidence_threshold is None:
+        confidence_threshold = settings.recognition_confidence_threshold
+    elif request.state.user.role != "admin":
+        raise HTTPException(
+            403, "Изменять порог распознавания может только администратор"
+        )
     session = None
     if session_id is not None:
         session = db.scalar(

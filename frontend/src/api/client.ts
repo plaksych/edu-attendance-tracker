@@ -84,14 +84,12 @@ const liveApi = {
     measurement_id?: number
     file: File
     sample_rate_fps: number
-    confidence_threshold: number
     label?: string
     reference_people_count?: number
   }) => {
     const form = new FormData()
     form.append('file', payload.file)
     form.append('sample_rate_fps', String(payload.sample_rate_fps))
-    form.append('confidence_threshold', String(payload.confidence_threshold))
     if (payload.session_id !== undefined) form.append('session_id', String(payload.session_id))
     if (payload.classroom_id !== undefined) form.append('classroom_id', String(payload.classroom_id))
     if (payload.recording_time) form.append('recording_time', payload.recording_time)

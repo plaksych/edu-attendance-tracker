@@ -45,10 +45,11 @@ describe('HTTP session contract', () => {
   })
   it('sends an idempotency key and linked IDs without forcing a multipart content type', async () => {
     vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ provenance: 'server_inference', job: { result: null } })))
-    await api.uploadRecognition({ file: new File(['test'], 'test.png'), sample_rate_fps: 1, confidence_threshold: .35, idempotency_key: 'logical-submission', session_id: 42, measurement_id: 7 })
+    await api.uploadRecognition({ file: new File(['test'], 'test.png'), sample_rate_fps: 1, idempotency_key: 'logical-submission', session_id: 42, measurement_id: 7 })
     const init = vi.mocked(fetch).mock.calls[0][1]!
     expect(new Headers(init.headers).get('Idempotency-Key')).toBe('logical-submission')
     expect(new Headers(init.headers).has('Content-Type')).toBe(false)
+    expect((init.body as FormData).has('confidence_threshold')).toBe(false)
     expect((init.body as FormData).get('session_id')).toBe('42')
     expect((init.body as FormData).get('measurement_id')).toBe('7')
   })

@@ -31,6 +31,7 @@ function open(path = '/') {
 
 it('selects the nearest measurement for the recording and submits the binding', async () => {
   const send = open()
+  expect(screen.queryByLabelText(/Порог/)).toBeNull()
   fireEvent.click(screen.getByLabelText('Учесть в посещаемости'))
   await screen.findByText('315')
   fireEvent.change(screen.getByLabelText(/Аудитория/), { target: { value: '5' } })
