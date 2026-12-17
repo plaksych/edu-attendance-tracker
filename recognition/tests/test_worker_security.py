@@ -135,7 +135,7 @@ class SecurityTests(unittest.TestCase):
 
         @dataclass
         class Empty:
-            pass
+            lecture_hall: bool = False
 
         process = SimpleNamespace(pid=123, poll=lambda: None, wait=lambda: None)
         with tempfile.TemporaryDirectory() as directory:
@@ -154,7 +154,7 @@ class SecurityTests(unittest.TestCase):
 
         @dataclass
         class Empty:
-            pass
+            lecture_hall: bool = False
 
         stop = threading.Event()
         stop.set()
@@ -173,7 +173,7 @@ class SecurityTests(unittest.TestCase):
 
         @dataclass
         class Empty:
-            pass
+            lecture_hall: bool = False
 
         popen = subprocess.Popen
         processes = []
