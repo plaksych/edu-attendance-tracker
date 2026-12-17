@@ -9,8 +9,8 @@
   "engine": "server",
   "input": "BGR uint8 HWC frame; Ultralytics letterbox to configured image_size (default 960)",
   "output": "Ultralytics Results boxes; person class id 0; confidence scores",
-  "postprocessing": "Ultralytics NMS; IoU 0.5, max_det 300, confidence from claimed job",
-  "sampling": "Requested fps bounded to 180 sampled frames; median count; representative frame nearest median and midpoint",
+  "postprocessing": "Person NMS per pass; default full frame plus up to 24 overlapping crops at input 640 for frames over 640px; seam filtering and cross-pass deduplication at IoU 0.45; max_det 300",
+  "sampling": "Requested fps bounded to 180 sampled frames and, for tiled video, 240 inference passes including annotation; median count; representative frame nearest median and midpoint",
   "provisioning": "Mount trusted weights read-only at MODEL_PATH and set MODEL_SHA256. No automatic download.",
   "validation": "Official asset hash verified; real CPU image/video inference recorded in tests/model-smoke-evidence.json. Classroom accuracy and licensing approval are separate release gates."
 }

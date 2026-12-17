@@ -42,6 +42,22 @@ class MediaSafetyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "video_frame_rate_unknown"):
                 normalize_video(str(source), folder)
 
+    def test_tiled_video_samples_across_entire_recording(self):
+        stream = dict(width=1920, height=1080, duration="120", avg_frame_rate="25/1")
+        probe = SimpleNamespace(stdout=json.dumps(dict(streams=[stream])).encode())
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch("app.media_safety.subprocess.run", return_value=probe) as run,
+            patch.object(settings, "inference_tiling_enabled", True),
+        ):
+            path = Path(folder) / "input.mp4"
+            path.touch()
+            video = normalize_video(str(path), folder, 1)
+            args = run.call_args.args[0]
+            self.assertTrue(video.sampled)
+            self.assertEqual(args[args.index("-frames:v") + 1], "8")
+            self.assertEqual(args[args.index("-vf") + 1], "fps=0.0666666667:round=up")
+
     def test_pixel_limit_before_opencv_decode(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "image.png"

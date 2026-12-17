@@ -44,6 +44,12 @@ def run_child(job, context, directory: str, heartbeat, stop):
     for key in (
         "model_path",
         "model_sha256",
+        "inference_tiling_enabled",
+        "inference_tile_size",
+        "inference_tile_overlap",
+        "inference_max_tiles",
+        "inference_tile_iou_threshold",
+        "inference_video_pass_budget",
         "inference_image_size",
         "inference_threads",
         "inference_iou_threshold",

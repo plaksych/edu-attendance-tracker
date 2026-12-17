@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     max_video_frames: int = Field(default=36000, ge=1)
     max_video_duration_seconds: int = Field(default=1200, ge=1)
     max_decoded_bytes: int = Field(default=4_000_000_000, ge=1)
+    inference_tiling_enabled: bool = True
+    inference_tile_size: int = Field(default=416, ge=256, le=2048)
+    inference_tile_overlap: float = Field(default=0.25, ge=0, le=0.75)
+    inference_max_tiles: int = Field(default=24, ge=2, le=24)
+    inference_tile_iou_threshold: float = Field(default=0.45, ge=0.1, le=0.95)
+    inference_video_pass_budget: int = Field(default=240, ge=50, le=1200)
     inference_image_size: int = 960
     inference_threads: int = Field(default=1, ge=1, le=8)
     inference_iou_threshold: float = 0.5

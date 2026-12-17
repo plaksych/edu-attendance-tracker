@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from app.config import settings
+from app.tiling import Tile, frame_tiles, merge, project
 
 logger = logging.getLogger(__name__)
 
@@ -83,17 +84,56 @@ class PersonDetector:
 
     def detect(self, frame: np.ndarray, conf: float) -> Detection:
         model = self._get_model()
-        with self._lock:
-            results = model.predict(
-                frame,
+        height, width = frame.shape[:2]
+        tiles = frame_tiles(width, height, settings)
+        self.metadata["tiling"] = {
+            "enabled": settings.inference_tiling_enabled,
+            "tiles_per_frame": len(tiles),
+            "crop_size": max(tiles[0].width, tiles[0].height) if tiles else None,
+            "min_overlap": settings.inference_tile_overlap,
+            "merge_iou": settings.inference_tile_iou_threshold,
+            "tile_input": 640,
+            "video_pass_budget": settings.inference_video_pass_budget,
+        }
+
+        def predict(image, size):
+            return model.predict(
+                image,
                 classes=[PERSON_CLASS_ID],
                 conf=conf,
-                imgsz=settings.inference_image_size,
+                imgsz=size,
                 iou=settings.inference_iou_threshold,
                 max_det=settings.inference_max_detections,
                 verbose=False,
-            )
-        result = results[0]
+            )[0]
+
+        with self._lock:
+            result = predict(frame, settings.inference_image_size)
+            if tiles:
+                candidates = project(
+                    result.boxes.data.tolist(),
+                    Tile(0, 0, width, height),
+                    0,
+                    width,
+                    height,
+                )
+                for source, tile in enumerate(tiles, 1):
+                    crop = frame[
+                        tile.y : tile.y + tile.height, tile.x : tile.x + tile.width
+                    ]
+                    rows = predict(np.ascontiguousarray(crop), 640).boxes.data.tolist()
+                    candidates.extend(project(rows, tile, source, width, height))
+                people = merge(
+                    candidates,
+                    settings.inference_tile_iou_threshold,
+                    settings.inference_max_detections,
+                )
+                # Plot exactly the boxes used in the count, on the full-resolution image.
+                rows = [
+                    [b.left, b.top, b.right, b.bottom, b.score, PERSON_CLASS_ID]
+                    for b in people
+                ]
+                result.update(boxes=result.boxes.data.new_tensor(rows).reshape(-1, 6))
         confidences = result.boxes.conf.tolist() if result.boxes is not None else []
         return Detection(
             person_count=len(confidences),

@@ -11,6 +11,7 @@ from pathlib import Path
 from PIL import Image
 
 from app.config import settings
+from app.tiling import video_sample_limit
 
 
 def validate_image(path: str) -> None:
@@ -99,7 +100,8 @@ def normalize_video(
         raise ValueError("video_frame_limit")
     # Full-rate MJPEG intermediates can be much larger than a camera archive.
     sample_cap = min(
-        settings.max_sampled_frames, settings.max_decoded_bytes // (width * height * 3)
+        video_sample_limit(width, height, settings),
+        settings.max_decoded_bytes // (width * height * 3),
     )
     if sample_cap < 1:
         raise ValueError("decode_resource_limit")
