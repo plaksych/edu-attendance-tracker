@@ -1,5 +1,5 @@
 import { FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api, isStaticData } from '../api/client'
 import type {
   RecognitionEvaluationSummary,
@@ -11,13 +11,13 @@ import { IconImage, IconRecognition, IconRefresh, IconUpload, IconVideo } from '
 import { ProvenanceBadge } from '../components/Provenance'
 import { RecognitionHistory } from '../components/RecognitionHistory'
 import { managementApi, type Capabilities } from '../api/management'
-import type { SessionDetail } from '../api/types'
+import type { Session, SessionDetail } from '../api/types'
 const LocalRecognitionDialog = import.meta.env.VITE_STATIC_DATA === 'true'
   ? lazy(() => import('../components/LocalRecognitionDialog').then(m => ({ default: m.LocalRecognitionDialog })))
   : null
 import { Modal } from '../components/Modal'
 import { StatCard } from '../components/StatCard'
-import { fmtBytes, fmtClock } from '../lib/format'
+import { fmtBytes, fmtClock, fmtTime, today } from '../lib/format'
 
 const ACTIVE_STATUSES = new Set<RecognitionStatus>(['pending', 'processing', 'retry_wait'])
 
@@ -72,11 +72,43 @@ export function FramePreview({ upload, media, refresh }: { upload: RecognitionUp
   )
 }
 
-function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (upload: RecognitionUpload) => void }) {
+function freeMeasurements(session: SessionDetail) {
+  return session.measurements.filter(m => !m.has_upload && !m.captures.length &&
+    (m.status === 'scheduled' || m.status === 'recognizing'))
+}
+
+function minutes(clock: string) {
+  const [hours, mins] = clock.split(':').map(Number)
+  return hours * 60 + mins
+}
+
+export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (upload: RecognitionUpload) => void }) {
   const [params] = useSearchParams()
+  const [linked, setLinked] = useState(params.has('session_id'))
+  const [day, setDay] = useState(today)
+  const [room, setRoom] = useState('')
+  const [lessons, setLessons] = useState<Session[] | null>(null)
+  const [session, setSession] = useState<SessionDetail | null>(null)
   const [sessionId, setSessionId] = useState(params.get('session_id') ?? '')
   const [measurementId, setMeasurementId] = useState(params.get('measurement_id') ?? '')
-  const [session, setSession] = useState<SessionDetail | null>(null)
+  const [time, setTime] = useState('')
+  const [lookupError, setLookupError] = useState('')
+  const [detailError, setDetailError] = useState('')
+  const rooms = new Map(lessons?.flatMap(({ schedule: { classroom } }) =>
+    classroom ? [[String(classroom.id), classroom.number] as const] : []))
+  const options = lessons?.filter(item => String(item.schedule.classroom?.id) === room) ?? []
+  const available = session ? freeMeasurements(session) : []
+  const ready = !linked || (!!session && session.date === day && !!room && !!time &&
+    options.some(item => item.id === session.id) && available.some(m => String(m.id) === measurementId))
+
+  function chooseLesson(id: string) {
+    setSessionId(id)
+    setSession(null)
+    setMeasurementId('')
+    setTime('')
+    setDetailError('')
+    setError(null)
+  }
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null)
   const [configError, setConfigError] = useState<string | null>(null)
   const [configRevision, setConfigRevision] = useState(0)
@@ -98,10 +130,29 @@ function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   }, [configRevision])
   useEffect(() => {
     let active = true
-    setSession(null)
-    if (sessionId && Number.isSafeInteger(Number(sessionId)) && Number(sessionId) > 0) api.getSession(Number(sessionId)).then(value => { if (active) setSession(value) }).catch(() => { if (active) setSession(null) })
+    if (!linked || !day) return
+    api.getSessions(day).then(items => {
+      if (active) setLessons(items.filter(item => item.status !== 'cancelled'))
+    }).catch(e => { if (active) setLookupError(e.message) })
     return () => { active = false }
-  }, [sessionId])
+  }, [linked, day, configRevision])
+
+  useEffect(() => {
+    let active = true
+    if (!linked || !sessionId) return
+    api.getSession(Number(sessionId)).then(value => {
+      if (!active) return
+      setSession(value)
+      setDay(value.date)
+      setRoom(String(value.schedule.classroom?.id ?? ''))
+      const free = freeMeasurements(value)
+      const first = free.find(m => m.id === Number(params.get('measurement_id')) && sessionId === params.get('session_id'))
+        ?? free.find(m => m.type === 'after_start') ?? free[0]
+      setMeasurementId(first ? String(first.id) : '')
+      setTime(first ? fmtClock(first.planned_at) : '')
+    }).catch(e => { if (active) setDetailError(e.message) })
+    return () => { active = false }
+  }, [linked, sessionId, params, configRevision])
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -113,7 +164,7 @@ function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
     const referencePeopleCount = reference === '' ? undefined : Number(reference)
     if (file.size === 0 || file.size > capabilities.max_size_bytes) { setError(`Допустимый размер: от 1 байта до ${fmtBytes(capabilities.max_size_bytes)}`); return }
     if (!capabilities.formats.includes(file.name.split('.').pop()?.toLowerCase() ?? '')) { setError('Формат файла не поддерживается'); return }
-    if (sessionId && !session) { setError('Укажите доступное занятие или удалите связь'); return }
+    if (!ready) { setError('Укажите доступное занятие или удалите связь'); return }
     if (referencePeopleCount !== undefined && (!Number.isInteger(referencePeopleCount) || referencePeopleCount < 0)) {
       setError('Эталонное число должно быть целым неотрицательным числом')
       return
@@ -121,14 +172,16 @@ function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
     setSaving(true)
     pending.current = true
     setError(null)
-    const fingerprint = JSON.stringify([file.name, file.size, file.lastModified, label, reference, sampleRate, confidence, sessionId, measurementId])
+    const fingerprint = JSON.stringify([file.name, file.size, file.lastModified, label, reference, sampleRate, confidence, sessionId, measurementId, room, time, day])
     if (submission.current?.fingerprint !== fingerprint) submission.current = { fingerprint, key: crypto.randomUUID() }
     try {
       const upload = await api.uploadRecognition({
         file,
         idempotency_key: submission.current.key,
-        session_id: sessionId ? Number(sessionId) : undefined,
-        measurement_id: measurementId ? Number(measurementId) : undefined,
+        classroom_id: linked ? Number(room) : undefined,
+        recording_time: linked ? time : undefined,
+        session_id: linked ? Number(sessionId) : undefined,
+        measurement_id: linked ? Number(measurementId) : undefined,
         label: label.trim() || undefined,
         reference_people_count: referencePeopleCount,
         sample_rate_fps: Number(sampleRate),
@@ -162,8 +215,73 @@ function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
           />
           {file && <span className="field__hint">{file.name} · {fmtBytes(file.size)}</span>}
         </div>
-        <label className="field">Номер занятия (необязательно)<input className="input" type="number" min="1" step="1" value={sessionId} disabled={saving} onChange={e => { setSessionId(e.target.value); setMeasurementId('') }} /></label>
-        {session && <><p>{session.schedule.group.name} · {session.schedule.discipline.name} · {session.date}</p><label className="field">Замер<select className="select" value={measurementId} onChange={e => setMeasurementId(e.target.value)}><option value="">Без указания замера</option>{session.measurements.map(m => <option key={m.id} value={m.id}>{m.type === 'after_start' ? 'Первый замер' : 'Второй замер'}</option>)}</select></label></>}
+        <label className="upload-toggle">
+          <input type="checkbox" checked={linked} disabled={saving} onChange={e => {
+            setLinked(e.target.checked)
+            chooseLesson('')
+            setRoom('')
+            setLessons(null)
+            setLookupError('')
+          }} />
+          Учесть в посещаемости
+        </label>
+        {linked && <fieldset className="upload-binding" disabled={saving}>
+          <label className="field">Дата записи
+            <input required className="input" type="date" value={day} onChange={e => {
+              setDay(e.target.value)
+              setLessons(null)
+              setLookupError('')
+              setRoom('')
+              chooseLesson('')
+            }} />
+          </label>
+          <label className="field">Аудитория
+            <select required className="select" value={room} onChange={e => { setRoom(e.target.value); chooseLesson('') }}>
+              <option value="">Выберите аудиторию</option>
+              {Array.from(rooms, ([id, number]) => <option key={id} value={id}>{number}</option>)}
+            </select>
+          </label>
+          <label className="field upload-span">Занятие
+            <select required className="select" disabled={!room} value={sessionId} onChange={e => chooseLesson(e.target.value)}>
+              <option value="">Выберите занятие</option>
+              {options.map(({ id, schedule: s }) => <option key={id} value={id}>
+                {fmtTime(s.starts_at)}–{fmtTime(s.ends_at)} · {s.group.name} · {s.discipline.name}
+              </option>)}
+            </select>
+          </label>
+          {(lookupError || detailError) ? <div role="alert" className="upload-span">{lookupError || detailError}
+            <button type="button" className="btn btn--ghost" onClick={() => {
+              setLookupError(''); setDetailError(''); setConfigRevision(n => n + 1)
+            }}>Повторить</button>
+          </div> : day && !lessons ? <span className="upload-span">Загрузка занятий…</span>
+            : day && !rooms.size ? <span className="upload-span">На эту дату нет созданных занятий с аудиторией.</span>
+            : session && !room ? <span className="upload-span">У занятия не указана аудитория.</span>
+            : session && !available.length ? <span className="upload-span">Нет свободных замеров. Выберите другое занятие.</span>
+            : session && <>
+              <span className="upload-span field__hint">{session.schedule.group.name} · {session.schedule.discipline.name}</span>
+              <label className="field">Время записи (МСК)
+                <input required className="input" type="time" value={time} min={fmtTime(session.schedule.starts_at)}
+                  max={fmtTime(session.schedule.ends_at)} onChange={e => {
+                    const clock = e.target.value
+                    setTime(clock)
+                    if (!clock) return
+                    const distance = (m: typeof available[number]) => Math.abs(minutes(fmtClock(m.planned_at)) - minutes(clock))
+                    const closest = available.reduce((a, b) => distance(a) <= distance(b) ? a : b)
+                    setMeasurementId(String(closest.id))
+                  }} />
+              </label>
+              <label className="field">Замер
+                <select required className="select" value={measurementId} onChange={e => {
+                  setMeasurementId(e.target.value)
+                  const next = available.find(m => String(m.id) === e.target.value)
+                  if (next && available.some(m => fmtClock(m.planned_at) === time)) setTime(fmtClock(next.planned_at))
+                }}>
+                  {available.map(m => <option key={m.id} value={m.id}>{m.type === 'after_start' ? 'Первый' : 'Второй'} · {fmtClock(m.planned_at)}</option>)}
+                </select>
+              </label>
+              <span className="upload-span field__hint">Один файл на замер. Результат учитывается не раньше планового времени замера.</span>
+            </>}
+        </fieldset>}
         <div className="field">
           <label htmlFor="recognition-label">Название материала</label>
           <input id="recognition-label" className="input" value={label} onChange={(event) => setLabel(event.target.value)} maxLength={160} />
@@ -185,7 +303,7 @@ function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
         {error && <div className="alert alert--error">{error}</div>}
         <div className="modal__actions">
           <button type="button" className="btn btn--ghost" disabled={saving} onClick={onClose}>Отмена</button>
-          <button className="btn" disabled={saving || !capabilities}>{saving ? 'Отправка…' : 'Отправить'}</button>
+          <button className="btn" disabled={saving || !capabilities || !ready}>{saving ? 'Отправка…' : 'Отправить'}</button>
         </div>
       </form>
     </Modal>
@@ -343,6 +461,8 @@ export function RecognitionPage() {
               {loadingMedia ? <div className="loading">Загрузка кадра…</div> : mediaError ? <div role="alert">{mediaError} <button className="btn btn--ghost" onClick={() => setMediaRevision(n => n + 1)}>Повторить</button></div> : <FramePreview key={selected.id} upload={selected} media={media} refresh={() => setMediaRevision(n => n + 1)} />}
               <div className="recognition-inspector__facts">
                 <span>{selected.media_type === 'video' ? 'Видео' : 'Изображение'} · {fmtBytes(selected.size_bytes)}</span>
+                {selected.session_id && <Link to={`/sessions/${selected.session_id}`}>Занятие №{selected.session_id}
+                  {selected.recorded_at && ` · ${fmtClock(selected.recorded_at)}`}</Link>}
                 <span>порог {selected.job.confidence_threshold.toFixed(2)}</span>
                 <span>модель {selected.job.model_name} v{selected.job.model_version}</span>
               </div>

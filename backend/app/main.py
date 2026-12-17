@@ -130,7 +130,7 @@ def ready():
     try:
         with SessionLocal() as db:
             revision = db.scalar(text("SELECT version_num FROM alembic_version"))
-            if revision != "0011":
+            if revision != "0012":
                 raise RuntimeError("Database migration required")
         if not get_client().bucket_exists(settings.minio_bucket):
             raise RuntimeError("Storage not provisioned")

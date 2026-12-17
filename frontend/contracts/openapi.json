@@ -2873,6 +2873,29 @@
             "title": "Reference People Count",
             "description": "Число людей, вручную отмеченное на материале"
           },
+          "classroom_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classroom Id"
+          },
+          "recording_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recording Time"
+          },
           "session_id": {
             "anyOf": [
               {
@@ -4537,6 +4560,11 @@
             "type": "array",
             "title": "Source Results"
           },
+          "has_upload": {
+            "type": "boolean",
+            "title": "Has Upload",
+            "default": false
+          },
           "captures": {
             "items": {
               "$ref": "#/components/schemas/CaptureRead"
@@ -5280,6 +5308,18 @@
           "id": {
             "type": "integer",
             "title": "Id"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded At"
           },
           "session_id": {
             "anyOf": [

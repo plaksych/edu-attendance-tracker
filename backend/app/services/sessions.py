@@ -134,6 +134,7 @@ def get_session(db: DbSession, session_id: int, with_captures: bool = False) -> 
     query = _base_query().where(Session.id == session_id)
     if with_captures:
         query = query.options(
+            joinedload(Session.measurements).joinedload(Measurement.upload),
             joinedload(Session.measurements)
             .joinedload(Measurement.captures)
             .joinedload(CameraCapture.camera),

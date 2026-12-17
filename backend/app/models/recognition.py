@@ -38,6 +38,7 @@ class RecognitionUpload(Base):
     measurement_id: Mapped[int | None] = mapped_column(
         ForeignKey("measurements.id", ondelete="RESTRICT")
     )
+    recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     content_sha256: Mapped[str | None] = mapped_column(String(64))
     filename: Mapped[str] = mapped_column(String(255))
     media_type: Mapped[RecognitionMediaType] = mapped_column(

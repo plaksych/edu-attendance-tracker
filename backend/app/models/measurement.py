@@ -68,6 +68,11 @@ class Measurement(Base):
     captures: Mapped[list["CameraCapture"]] = relationship(
         back_populates="measurement", cascade="all, delete-orphan"
     )
+
+    @property
+    def has_upload(self) -> bool:
+        return self.upload is not None
+
     upload: Mapped["RecognitionUpload | None"] = relationship(uselist=False)
     source_results: Mapped[list["MeasurementResultSource"]] = relationship(
         back_populates="measurement",

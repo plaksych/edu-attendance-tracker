@@ -116,3 +116,66 @@ class RecognitionUploadValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_manual_recording_bound_to_lesson(world):
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    from test_access import login
+    from app.models import Measurement
+    from app.services.recognition_uploads import UploadDescriptor
+
+    client, factory = world
+    headers = login(client, "operator")
+    with factory() as db:
+        db.add(
+            Measurement(
+                session_id=1,
+                type="after_start",
+                planned_at=datetime(2026, 9, 23, 6, 10, tzinfo=timezone.utc),
+            )
+        )
+        db.commit()
+
+    def send(key="demo", **changes):
+        return client.post(
+            "/api/v1/recognition/uploads",
+            headers={**headers, "Idempotency-Key": key},
+            files={"file": ("lesson.mp4", b"video", "video/mp4")},
+            data=dict(
+                {
+                    "classroom_id": 1,
+                    "session_id": 1,
+                    "measurement_id": 1,
+                    "recording_time": "09:10",
+                },
+                **changes,
+            ),
+        )
+
+    descriptor = UploadDescriptor(
+        "lesson.mp4", ".mp4", RecognitionMediaType.video, "video/mp4", 5
+    )
+    with (
+        patch(
+            "app.services.recognition_uploads.describe_upload", return_value=descriptor
+        ),
+        patch(
+            "app.services.recognition_uploads.store_upload",
+            return_value=("private", "demo.mp4"),
+        ) as store,
+    ):
+        assert send(classroom_id=2).status_code == 422
+        assert send(recording_time="11:00").status_code == 422
+        assert send(session_id=2, classroom_id=2).status_code == 422
+        response = send()
+        assert response.status_code == 202, response.text
+        stamp = datetime.fromisoformat(response.json()["recorded_at"])
+        if stamp.tzinfo:
+            stamp = stamp.astimezone(ZoneInfo("Europe/Moscow"))
+        assert stamp.replace(tzinfo=None) == datetime(2026, 9, 23, 9, 10)
+        assert response.json()["measurement_id"] == 1
+        assert send().json()["id"] == response.json()["id"]
+        assert send(key="duplicate").status_code == 409
+        assert client.get("/api/v1/sessions/1").json()["measurements"][0]["has_upload"]
+        store.assert_called_once()

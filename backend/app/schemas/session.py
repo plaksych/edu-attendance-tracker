@@ -123,6 +123,7 @@ class MeasurementRead(BaseModel):
 
 
 class MeasurementDetail(MeasurementRead):
+    has_upload: bool = False
     captures: list[CaptureRead]
 
 

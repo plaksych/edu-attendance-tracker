@@ -1,3 +1,6 @@
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
+
 import statistics
 import hashlib
 import json
@@ -98,6 +101,8 @@ def create_upload(
         le=1000,
         description="Число людей, вручную отмеченное на материале",
     ),
+    classroom_id: int | None = Form(default=None),
+    recording_time: time | None = Form(default=None),
     session_id: int | None = Form(default=None),
     measurement_id: int | None = Form(default=None),
     db: DbSession = Depends(get_db),
@@ -109,6 +114,26 @@ def create_upload(
         )
         if session is None:
             raise HTTPException(404, "Занятие не найдено")
+    recorded_at = None
+    if classroom_id is not None or recording_time is not None:
+        if (
+            not session
+            or not measurement_id
+            or not classroom_id
+            or recording_time is None
+        ):
+            raise HTTPException(422, "Выберите аудиторию, занятие, время и замер")
+        lesson = session.schedule
+        if lesson.classroom_id != classroom_id:
+            raise HTTPException(422, "Аудитория не соответствует занятию")
+        if (
+            recording_time.tzinfo
+            or not lesson.starts_at <= recording_time <= lesson.ends_at
+        ):
+            raise HTTPException(422, "Время записи вне занятия")
+        recorded_at = datetime.combine(
+            session.date, recording_time, ZoneInfo(settings.timezone)
+        )
     if measurement_id is not None:
         measurement = db.scalar(
             select(Measurement)
@@ -142,6 +167,7 @@ def create_upload(
                 reference_people_count,
                 session_id,
                 measurement_id,
+                *([classroom_id, recorded_at.isoformat()] if recorded_at else []),
             ],
             ensure_ascii=True,
         ).encode()
@@ -199,6 +225,7 @@ def create_upload(
         ) from exc
 
     upload = RecognitionUpload(
+        recorded_at=recorded_at,
         owner_id=request.state.user.id,
         session_id=session_id,
         measurement_id=measurement_id,

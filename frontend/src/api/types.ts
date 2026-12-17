@@ -138,6 +138,9 @@ export interface RecognitionUploadJob {
 }
 
 export interface RecognitionUpload {
+  recorded_at?: string | null
+  session_id?: number | null
+  measurement_id?: number | null
   provenance?: 'demo_fixture' | 'browser_inference' | 'server_inference'
   id: number
   filename: string
@@ -193,6 +196,7 @@ export interface Measurement {
 }
 
 export interface MeasurementDetail extends Measurement {
+  has_upload?: boolean
   captures: Capture[]
 }
 

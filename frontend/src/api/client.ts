@@ -79,6 +79,8 @@ const liveApi = {
   uploadRecognition: (payload: {
     idempotency_key: string
     session_id?: number
+    classroom_id?: number
+    recording_time?: string
     measurement_id?: number
     file: File
     sample_rate_fps: number
@@ -91,6 +93,8 @@ const liveApi = {
     form.append('sample_rate_fps', String(payload.sample_rate_fps))
     form.append('confidence_threshold', String(payload.confidence_threshold))
     if (payload.session_id !== undefined) form.append('session_id', String(payload.session_id))
+    if (payload.classroom_id !== undefined) form.append('classroom_id', String(payload.classroom_id))
+    if (payload.recording_time) form.append('recording_time', payload.recording_time)
     if (payload.measurement_id !== undefined) form.append('measurement_id', String(payload.measurement_id))
     if (payload.label) form.append('label', payload.label)
     if (payload.reference_people_count !== undefined) {

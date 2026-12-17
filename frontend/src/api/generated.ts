@@ -1046,6 +1046,8 @@ export interface components {
         };
         /** Body_create_upload_api_v1_recognition_uploads_post */
         Body_create_upload_api_v1_recognition_uploads_post: {
+            /** Classroom Id */
+            classroom_id?: number | null;
             /**
              * Confidence Threshold
              * @description Минимальная уверенность детектора
@@ -1064,6 +1066,8 @@ export interface components {
             label?: string | null;
             /** Measurement Id */
             measurement_id?: number | null;
+            /** Recording Time */
+            recording_time?: string | null;
             /**
              * Reference People Count
              * @description Число людей, вручную отмеченное на материале
@@ -1800,6 +1804,11 @@ export interface components {
              * @example 24
              */
             final_people_count: number | null;
+            /**
+             * Has Upload
+             * @default false
+             */
+            has_upload: boolean;
             /** Id */
             id: number;
             /**
@@ -2128,6 +2137,8 @@ export interface components {
              * @default server_inference
              */
             provenance: string;
+            /** Recorded At */
+            recorded_at?: string | null;
             /**
              * Reference People Count
              * @description Ручной эталон для расчёта ошибки

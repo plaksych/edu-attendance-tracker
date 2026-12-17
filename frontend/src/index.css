@@ -1569,3 +1569,21 @@ h2 {
   .recognition-item__result { grid-column: 2; align-items: flex-start; flex-direction: row; gap: 8px; }
   .recognition-inspector__footer { align-items: flex-start; flex-direction: column; }
 }
+
+.modal-overlay:has(.upload-toggle) { grid-template-columns: minmax(0, 1fr); }
+.modal:has(.upload-toggle) { width: min(100%, 600px); overflow-wrap: anywhere; }
+.upload-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.upload-binding {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.upload-span { grid-column: 1 / -1; }
+.modal:has(.upload-toggle) :is(.field, .input, .select) { min-width: 0; max-width: 100%; }
+@media (max-width: 520px) {
+  .upload-binding { grid-template-columns: minmax(0, 1fr); }
+}

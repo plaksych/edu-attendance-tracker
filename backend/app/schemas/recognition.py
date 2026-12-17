@@ -33,6 +33,7 @@ class RecognitionUploadRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    recorded_at: datetime | None = None
     session_id: int | None = None
     measurement_id: int | None = None
     provenance: str = "server_inference"
