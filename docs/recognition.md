@@ -68,7 +68,7 @@ Hash фиксирует байты, но не происхождение, без
 | MAX_SAMPLED_FRAMES | 180 |
 | JOB_TIMEOUT_SECONDS | 300 |
 | CPU_LIMIT_SECONDS / MEMORY_LIMIT_MB | 240 / 4096; container limits могут быть ниже |
-| EVALUATION_TOLERANCE_PEOPLE | 1 |
+| EVALUATION_TOLERANCE_PEOPLE | Минимальный допуск в людях, по умолчанию 1 |
 
 Выбирается COCO person, ID 0. Изображение даёт один кадр. Для видео число sampled
 frames ограничено; итог равен округлённой медиане. Сохраняются p75, max,
@@ -116,7 +116,7 @@ Manifest фиксирует существующий ONNX, но цепочка �
 ## Качество
 
 При эталоне сохраняются abs(predicted-reference), relative error и попадание
-в допуск. При reference=0 relative error равна NULL; absolute error определена.
+в допуск. Для фото и видео допустимая абсолютная ошибка равна 10% эталона с округлением вниз, минимум один человек при стандартных настройках. Для эталона 61 подходят результаты от 55 до 67 включительно. При reference=0 relative error равна NULL; absolute error определена.
 Без эталона ошибки NULL. Нулевой stddev одного кадра не означает точность.
 
 Evaluation summary учитывает только последнюю job каждого upload, если она

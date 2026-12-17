@@ -20,6 +20,25 @@ class RecognitionMetricTests(unittest.TestCase):
         self.assertIsNone(metrics.relative_error)
         self.assertTrue(metrics.within_tolerance)
 
+    def test_ten_percent_with_one_person_minimum(self):
+        for reference, limit in [
+            (0, 1),
+            (5, 1),
+            (13, 1),
+            (19, 1),
+            (20, 2),
+            (23, 2),
+            (61, 6),
+        ]:
+            for delta in (limit, -limit, limit + 1, -limit - 1):
+                if reference + delta < 0:
+                    continue
+                with self.subTest(reference=reference, delta=delta):
+                    metrics = calculate_count_metrics([reference + delta], reference, 1)
+                    self.assertEqual(metrics.within_tolerance, abs(delta) <= limit)
+        self.assertIsNone(calculate_count_metrics([57], None, 1).within_tolerance)
+        self.assertTrue(calculate_count_metrics([56, 57, 60], 61, 1).within_tolerance)
+
     def test_sampling_step_limits_large_video(self) -> None:
         self.assertEqual(JobProcessor._sampling_step(25, 1, 10_000), 56)
         self.assertEqual(JobProcessor._sampling_step(25, 2, 100), 12)

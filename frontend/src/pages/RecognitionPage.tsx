@@ -496,7 +496,7 @@ export function RecognitionPage() {
 
       <section className="grid grid--stats recognition-stats">
         <StatCard label="Материалов" value={uploads?.length ?? '—'} hint={`${completed.length} завершено`} icon={<IconRecognition />} tone="teal" />
-        <StatCard label="В допуске" value={pct(toleranceRate)} hint={summary ? `${summary.within_tolerance_count} из ${summary.checked_materials} с эталоном` : 'нет разметки'} icon={<IconRecognition />} tone="green" />
+        <StatCard label="В допуске" value={pct(toleranceRate)} hint={summary ? `${summary.within_tolerance_count} из ${summary.checked_materials} · ±10%, минимум 1 чел.` : 'нет разметки'} icon={<IconRecognition />} tone="green" />
         <StatCard label="Средняя ошибка" value={summary?.mean_absolute_error?.toFixed(1) ?? '—'} hint={summary?.max_absolute_error !== null && summary?.max_absolute_error !== undefined ? `максимум ${summary.max_absolute_error} чел.` : 'нет разметки'} icon={<IconRecognition />} tone="amber" />
         <StatCard label="Средняя уверенность" value={pct(meanConfidence)} hint="по завершённым заданиям" icon={<IconRecognition />} tone="blue" />
       </section>
