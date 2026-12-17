@@ -1,3 +1,4 @@
+import { GroupSearch } from '../components/SearchField'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
@@ -127,7 +128,7 @@ export function SessionsPage() {
       </header>
       <div className="filter-bar">
         <label className="field">Поиск<input className="input" type="search" value={search} onChange={e => filter('q', e.target.value)} placeholder="Дисциплина, преподаватель, аудитория" /></label>
-        <label className="field">Группа<select className="select" value={groupFilter} onChange={e => filter('group', e.target.value)}><option value="">Все группы</option>{groups.map(g => <option value={g.id} key={g.id}>{g.name}</option>)}</select></label>
+        <GroupSearch allowAll groups={groups} value={groupFilter} onChange={id => filter('group', id)} />
         <label className="field">Статус<select className="select" value={statusFilter} onChange={e => filter('status', e.target.value)}><option value="">Все статусы</option>{Object.entries(SESSION_STATUS).map(([value, info]) => <option key={value} value={value}>{info.label}</option>)}</select></label>
         {(groupFilter || statusFilter || search) && <button className="btn btn--ghost" onClick={() => setParams({ date })}>Сбросить фильтры</button>}
         {sessions && <span className="metric-note" role="status">Найдено: {visible.length}</span>}

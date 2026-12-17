@@ -1,5 +1,5 @@
-import { ClassroomSearch } from '../components/ClassroomSearch'
-import { FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SearchField } from '../components/SearchField'
+import { FormEvent, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, isStaticData } from '../api/client'
 import type {
@@ -53,6 +53,26 @@ export function FramePreview({ upload, media, refresh }: { upload: RecognitionUp
   const [annotated, setAnnotated] = useState(true)
   const [broken, setBroken] = useState<string[]>([])
   const [zoom, setZoom] = useState(1)
+  const viewport = useRef<HTMLDivElement>(null)
+  const center = useRef({ x: 0.5, y: 0.5 })
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null)
+  const [aspectRatio, setAspectRatio] = useState<number>()
+  function changeZoom(next: number) {
+    const view = viewport.current
+    if (view && view.scrollWidth && view.scrollHeight) {
+      center.current = {
+        x: (view.scrollLeft + view.clientWidth / 2) / view.scrollWidth,
+        y: (view.scrollTop + view.clientHeight / 2) / view.scrollHeight,
+      }
+    }
+    setZoom(next)
+  }
+  useLayoutEffect(() => {
+    const view = viewport.current
+    if (!view) return
+    view.scrollLeft = zoom === 1 ? 0 : center.current.x * view.scrollWidth - view.clientWidth / 2
+    view.scrollTop = zoom === 1 ? 0 : center.current.y * view.scrollHeight - view.clientHeight / 2
+  }, [zoom, aspectRatio])
   const frame = media?.annotated_url
   const original = media?.source_url
   const showFrame = !!frame && !broken.includes(frame) && (annotated || !original || broken.includes(original))
@@ -67,11 +87,26 @@ export function FramePreview({ upload, media, refresh }: { upload: RecognitionUp
         <button type="button" aria-pressed={showFrame} onClick={() => setAnnotated(true)}>Разметка</button>
       </div>}
       {!isStaticData && <span>{showFrame ? 'Размеченный кадр' : video ? 'Исходное видео' : 'Исходное изображение'}</span>}
-      <label>Масштаб <input aria-label="Масштаб кадра" type="range" min="1" max="3" step="0.25" value={zoom} onChange={e => setZoom(Number(e.target.value))} /></label>
-      <button className="btn btn--ghost btn--sm" onClick={() => setZoom(1)}>Сбросить масштаб</button>
-    </div><div className="media-viewport"><div className="recognition-frame" style={{ width: `${zoom * 100}%`, maxWidth: 'none' }}>
-      {video ? <video src={source} controls preload="metadata" onError={failed} aria-label={upload.filename} /> :
-        <img key={source} src={source} onError={failed} alt={`${isStaticData ? 'Синтетическая схема, не результат инференса' : showFrame ? 'Контрольный кадр' : 'Исходное изображение'}: ${upload.label ?? upload.filename}`} />}
+      <label>Масштаб <input aria-label="Масштаб кадра" type="range" min="1" max="3" step="0.25" value={zoom} onChange={e => changeZoom(Number(e.target.value))} /> {Math.round(zoom * 100)}%</label>
+      <button className="btn btn--ghost btn--sm" onClick={() => changeZoom(1)}>Сбросить масштаб</button>
+    </div>
+    <div ref={viewport} className={`media-viewport${zoom > 1 && !video ? ' media-viewport--pan' : ''}`}
+      style={{ aspectRatio }} tabIndex={0} role="region" aria-label="Просмотр материала"
+      onPointerDown={event => {
+        if (zoom === 1 || video || event.button !== 0 || event.pointerType === 'touch') return
+        const view = event.currentTarget
+        view.setPointerCapture(event.pointerId)
+        drag.current = { id: event.pointerId, x: view.scrollLeft + event.clientX, y: view.scrollTop + event.clientY }
+      }}
+      onPointerMove={event => {
+        if (drag.current?.id !== event.pointerId) return
+        event.currentTarget.scrollLeft = drag.current.x - event.clientX
+        event.currentTarget.scrollTop = drag.current.y - event.clientY
+      }}
+      onLostPointerCapture={() => { drag.current = null }}>
+      <div className="recognition-frame" style={{ width: `${zoom * 100}%`, maxWidth: 'none' }}>
+      {video ? <video src={source} onLoadedMetadata={({ currentTarget: v }) => { if (v.videoHeight) setAspectRatio(v.videoWidth / v.videoHeight) }} controls preload="metadata" onError={failed} aria-label={upload.filename} /> :
+        <img key={source} src={source} draggable={false} onLoad={({ currentTarget: img }) => { if (img.naturalHeight) setAspectRatio(img.naturalWidth / img.naturalHeight) }} onError={failed} alt={`${isStaticData ? 'Синтетическая схема, не результат инференса' : showFrame ? 'Контрольный кадр' : 'Исходное изображение'}: ${upload.label ?? upload.filename}`} />}
     </div></div></> : <div className="recognition-frame__empty">{media?.source_unavailable_reason ?? media?.annotated_unavailable_reason ?? 'Предпросмотр недоступен'}</div>}</>
   )
 }
@@ -84,6 +119,20 @@ function freeMeasurements(session: SessionDetail) {
 function minutes(clock: string) {
   const [hours, mins] = clock.split(':').map(Number)
   return hours * 60 + mins
+}
+
+const labelLimit = 160
+
+function sessionLabel(session: SessionDetail, time: string) {
+  const { classroom, group, discipline } = session.schedule
+  if (!classroom) return ''
+  const prefix = `Ауд. ${classroom.number} · ${group.name} · `
+  const suffix = ` · ${session.date.split('-').reverse().join('.')}${time ? ' ' + time : ''}`
+  const space = labelLimit - prefix.length - suffix.length
+  const subject = discipline.name.length > space
+    ? discipline.name.slice(0, space - 1).trimEnd() + '…'
+    : discipline.name
+  return prefix + subject + suffix
 }
 
 export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (upload: RecognitionUpload) => void }) {
@@ -106,6 +155,7 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
     options.some(item => item.id === session.id) && available.some(m => String(m.id) === measurementId))
 
   function chooseLesson(id: string) {
+    setCustomLabel(null)
     setSessionId(id)
     setSession(null)
     setMeasurementId('')
@@ -119,7 +169,11 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
   const submission = useRef<{ fingerprint: string; key: string } | null>(null)
   const pending = useRef(false)
   const [file, setFile] = useState<File | null>(null)
-  const [label, setLabel] = useState('')
+  const [customLabel, setCustomLabel] = useState<string | null>(null)
+  const [standaloneLabel, setStandaloneLabel] = useState('')
+  const automaticLabel = linked && session ? sessionLabel(session, time) : ''
+  const label = linked ? customLabel ?? automaticLabel : standaloneLabel
+  const submittedLabel = label.trim() || automaticLabel || undefined
   const [reference, setReference] = useState('')
   const [sampleRate, setSampleRate] = useState('1')
   const [error, setError] = useState<string | null>(null)
@@ -175,7 +229,7 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
     setSaving(true)
     pending.current = true
     setError(null)
-    const fingerprint = JSON.stringify([file.name, file.size, file.lastModified, label, reference, sampleRate, sessionId, measurementId, room, time, day])
+    const fingerprint = JSON.stringify([file.name, file.size, file.lastModified, submittedLabel, reference, sampleRate, sessionId, measurementId, room, time, day])
     if (submission.current?.fingerprint !== fingerprint) submission.current = { fingerprint, key: crypto.randomUUID() }
     try {
       const upload = await api.uploadRecognition({
@@ -185,7 +239,7 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
         recording_time: linked ? time : undefined,
         session_id: linked ? Number(sessionId) : undefined,
         measurement_id: linked ? Number(measurementId) : undefined,
-        label: label.trim() || undefined,
+        label: submittedLabel,
         reference_people_count: referencePeopleCount,
         sample_rate_fps: Number(sampleRate),
       })
@@ -237,7 +291,7 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
               chooseLesson('')
             }} />
           </label>
-          <ClassroomSearch key={day} rooms={rooms} value={room}
+          <SearchField key={day} required label="Аудитория" placeholder="Введите номер" options={rooms} value={room}
             onChange={id => { setRoom(id); chooseLesson('') }} />
           <label className="field upload-span">Занятие
             <select required className="select" disabled={!room} value={sessionId} onChange={e => chooseLesson(e.target.value)}>
@@ -282,7 +336,14 @@ export function UploadDialog({ onClose, onCreated }: { onClose: () => void; onCr
         </fieldset>}
         <div className="field">
           <label htmlFor="recognition-label">Название материала</label>
-          <input id="recognition-label" className="input" value={label} onChange={(event) => setLabel(event.target.value)} maxLength={160} />
+          <input id="recognition-label" className="input" value={label} maxLength={labelLimit}
+            placeholder={automaticLabel || (linked ? 'Выберите занятие' : 'Необязательно')}
+            disabled={saving || (linked && !session)}
+            onChange={event => linked ? setCustomLabel(event.target.value) : setStandaloneLabel(event.target.value)} />
+          {automaticLabel && (customLabel === null
+            ? <span className="field__hint">Название составлено по расписанию. Его можно изменить.</span>
+            : <button type="button" className="btn btn--ghost btn--sm" disabled={saving}
+                onClick={() => setCustomLabel(null)}>Вернуть название по расписанию</button>)}
         </div>
         <div className="recognition-form-grid">
           <div className="field">

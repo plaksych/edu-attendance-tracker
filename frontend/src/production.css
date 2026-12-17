@@ -174,3 +174,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .preview-switch button { background: transparent; color: var(--text); padding: 8px 12px; border: 0; border-radius: 6px; cursor: pointer; font: inherit; }
 .preview-switch button[aria-pressed="true"] { color: white; background: var(--primary); }
 .recognition-inspector { min-width: 0; }
+.media-viewport { width: 100%; min-height: 0; max-height: min(640px, 65vh); overflow-anchor: none; }
+.media-viewport--pan { cursor: grab; user-select: none; }
+.media-viewport--pan:active { cursor: grabbing; }
+.media-controls label { font-variant-numeric: tabular-nums; }

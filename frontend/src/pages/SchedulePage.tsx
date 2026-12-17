@@ -1,3 +1,4 @@
+import { GroupSearch } from '../components/SearchField'
 import { useEffect, useRef, useState } from 'react'
 import { api, isStaticData } from '../api/client'
 import type { Group, ImportPreview, ImportResult, ScheduleItem, UnscheduledLesson, WeekType } from '../api/types'
@@ -70,11 +71,13 @@ export function SchedulePage() {
   }, [])
 
   useEffect(() => {
+    let active = true
     setItems(null)
     api
       .getSchedule(groupFilter === '' ? undefined : { group_id: groupFilter })
-      .then(setItems)
-      .catch((e: Error) => setError(e.message))
+      .then(data => { if (active) { setItems(data); setError(null) } })
+      .catch((e: Error) => { if (active) setError(e.message) })
+    return () => { active = false }
   }, [groupFilter])
 
   useEffect(() => {
@@ -149,23 +152,12 @@ export function SchedulePage() {
             <option value="dated">Разовые</option>
             <option value="unscheduled">Без времени</option>
           </select>}
-          {view !== 'unscheduled' && <select
-            aria-label="Группа"
-            className="select"
-            value={groupFilter}
-            onChange={(e) => {
-              setGroupFilter(e.target.value === '' ? '' : Number(e.target.value))
+          {view !== 'unscheduled' && <GroupSearch compact allowAll groups={groups} value={String(groupFilter)}
+            onChange={id => {
+              setGroupFilter(id ? Number(id) : '')
               setDateFilter('')
               setDisplayLimit(PAGE_SIZE)
-            }}
-          >
-            <option value="">Все группы</option>
-            {groups.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
-          </select>}
+            }} />}
           {view === 'recurring' && <select
             aria-label="Неделя"
             className="select"

@@ -1,3 +1,4 @@
+import { GroupSearch } from '../components/SearchField'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -61,7 +62,7 @@ export function AnalyticsPage() {
     {exportError && <p role="alert" className="alert alert--error">{exportError}</p>}
     {exportPeriodInvalid && from <= to && <p role="alert" className="alert alert--error">Экспорт доступен за период до 366 дней.</p>}
     <div className="filter-bar">
-      <label className="field">Группа<select className="select" value={groupId ?? ''} onChange={e => update('group', e.target.value)}>{groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
+      <GroupSearch groups={groups} value={String(groupId ?? '')} onChange={id => update('group', id)} />
       <label className="field">С даты<input type="date" className="input" value={from} max={to} onChange={e => e.target.value && update('from', e.target.value)} /></label>
       <label className="field">По дату<input type="date" className="input" value={to} min={from} onChange={e => e.target.value && update('to', e.target.value)} /></label>
       <button className="btn btn--ghost" onClick={() => setParams({})}>Сбросить фильтры</button>

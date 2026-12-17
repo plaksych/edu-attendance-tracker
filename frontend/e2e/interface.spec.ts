@@ -77,7 +77,7 @@ test('guided presentation preserves fixture context, keyboard access and return 
   await page.screenshot({ path: info.outputPath('presentation-session.png'), fullPage: true })
   await controls.getByRole('button', { name: 'Далее' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Аналитика' })).toBeVisible()
-  await expect(page.getByRole('combobox', { name: /^Группа/ })).toHaveValue('1')
+  await expect(page.getByRole('combobox', { name: /^Группа/ })).toHaveValue('Учебная группа 1')
   await expect(controls.getByRole('button', { name: 'Далее' })).toBeDisabled()
   await page.screenshot({ path: info.outputPath('presentation-analytics.png'), fullPage: true })
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
@@ -143,4 +143,29 @@ test('live login/session/CSRF logout and expired deep link (mock API)', async ({
   await page.getByRole('button', { name: 'Выйти', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Вход в систему' })).toBeVisible()
   expect(logoutCsrf).toBe('test-csrf')
+})
+
+test('group suggestions select one group and clear optional filters', async ({ page }) => {
+  for (const route of ['analytics', 'sessions', 'schedule']) {
+    await page.goto(`http://127.0.0.1:4173/#/${route}`)
+    await expect(page.getByRole('heading', { level: 1, name: ({ analytics: 'Аналитика', sessions: 'Занятия', schedule: 'Расписание' })[route] })).toBeVisible()
+    const input = page.getByRole('combobox', { name: 'Группа', exact: true })
+    await input.fill('ППА 2')
+    const match = page.getByRole('option', { name: 'Учебная группа 2' })
+    await expect(match).toBeVisible()
+    if (route === 'analytics') await input.press('Enter')
+    else await match.click()
+    await expect(input).toHaveValue('Учебная группа 2')
+    if (route !== 'schedule') await expect(page).toHaveURL(/group=2/)
+    await input.fill('нет совпадений')
+    await expect(page.getByText('Группа не найдена')).toBeVisible()
+    await input.press('Escape')
+    await expect(input).toHaveValue('Учебная группа 2')
+    if (route !== 'analytics') {
+      await input.fill('')
+      await expect(input).toHaveValue('')
+      await expect(page.getByRole('option', { name: 'Все группы' })).toBeVisible()
+      if (route === 'sessions') await expect(page).not.toHaveURL(/group=/)
+    }
+  }
 })

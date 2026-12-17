@@ -43,6 +43,7 @@ it('selects the nearest measurement for the recording and submits the binding', 
   fireEvent.change(screen.getByLabelText('Видео или изображение'), { target: { files: [new File(['video'], 'test.mp4')] } })
   fireEvent.click(screen.getByText('Отправить'))
   await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({
+    label: `Ауд. 315 · ИВТ · Базы данных · ${today().split('-').reverse().join('.')} 10:17`,
     recording_time: '10:17', classroom_id: 5, session_id: 8, measurement_id: 2,
   })))
 })
@@ -73,4 +74,20 @@ it('filters rooms, accepts Enter and resets the lesson when the number changes',
   expect(screen.getByLabelText(/Занятие/)).toHaveValue('')
   fireEvent.change(screen.getByLabelText('Дата записи'), { target: { value: '' } })
   expect(screen.getByLabelText('Аудитория')).toHaveValue('')
+})
+
+it('keeps a custom title until reset and drops the lesson title when unlinked', async () => {
+  open('/?session_id=8')
+  const clock = await screen.findByLabelText(/Время записи/)
+  const title = screen.getByLabelText('Название материала')
+  const prefix = `Ауд. 315 · ИВТ · Базы данных · ${today().split('-').reverse().join('.')}`
+  expect(title).toHaveValue(prefix + ' 09:10')
+  fireEvent.change(title, { target: { value: 'Свой заголовок' } })
+  fireEvent.change(clock, { target: { value: '10:15' } })
+  expect(title).toHaveValue('Свой заголовок')
+  fireEvent.click(screen.getByText('Вернуть название по расписанию'))
+  expect(title).toHaveValue(prefix + ' 10:15')
+  fireEvent.click(screen.getByLabelText('Учесть в посещаемости'))
+  expect(title).toHaveValue('')
+  expect(title).toBeEnabled()
 })
