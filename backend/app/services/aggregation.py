@@ -122,6 +122,34 @@ def _pick_final(
     return first.people_count, first.average_confidence, {first.id}
 
 
+def _pick_across_rooms(mode, results, captures):
+    """Apply each room's camera policy once, then add counts from distinct rooms."""
+    rooms = {capture.room_snapshot for capture in captures.values()}
+    if len(rooms) <= 1:
+        snapshot = next(iter(captures.values())).room_mode_snapshot if captures else None
+        return _pick_final(
+            CameraAggregationMode(snapshot) if snapshot else mode, results, captures
+        )
+    total, scores, counted = 0, [], set()
+    for room_id in rooms:
+        subset = {
+            key: result
+            for key, result in results.items()
+            if captures[key].room_snapshot == room_id
+        }
+        if not subset:
+            continue
+        room_mode = captures[next(iter(subset))].room_mode_snapshot
+        number, confidence, ids = _pick_final(
+            CameraAggregationMode(room_mode) if room_mode else mode, subset, captures
+        )
+        total += number
+        if confidence is not None:
+            scores.append(confidence)
+        counted.update(ids)
+    return total, round(mean(scores), 4) if scores else None, counted
+
+
 def _record_sources(measurement: Measurement, results, counted: set[int]) -> None:
     measurement.source_results = [
         MeasurementResultSource(result=result, used_for_count=result.id in counted)
@@ -282,7 +310,9 @@ def aggregate_ready_measurements(db: DbSession) -> int:
         mode = CameraAggregationMode(m.session.aggregation_mode_snapshot)
         m.aggregation_method = mode
         try:
-            final_count, confidence, counted = _pick_final(
+            if len({c.room_snapshot for c in captures}) > 1:
+                m.aggregation_method = CameraAggregationMode.sum
+            final_count, confidence, counted = _pick_across_rooms(
                 mode, results, {capture.camera_id: capture for capture in captures}
             )
         except ValueError as exc:

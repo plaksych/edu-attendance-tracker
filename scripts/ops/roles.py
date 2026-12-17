@@ -19,6 +19,7 @@ BACKEND_CRUD = {
     "cameras",
     "classroom_cameras",
     "schedule",
+    "schedule_extra_rooms",
     "sessions",
     "calendar_exceptions",
     "users",

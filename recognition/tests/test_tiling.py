@@ -26,6 +26,20 @@ class Result:
 
 
 class TilingTests(unittest.TestCase):
+    def test_lecture_video_budget(self):
+        from app.runner import profile_environment
+
+        with patch.dict("os.environ", profile_environment(True)):
+            config = type(settings)()
+        self.assertEqual(config.inference_tile_size, 288)
+        self.assertEqual(config.inference_max_tiles, 60)
+        tiles = plan_tiles(1920, 1080, 288, 0.25, 60)
+        samples = video_sample_limit(1920, 1080, config)
+        self.assertLessEqual(
+            (1 + samples) * (1 + len(tiles)), config.inference_video_pass_budget
+        )
+        self.assertEqual(profile_environment(False), {})
+
     def test_grid_covers_borders_and_obeys_limit(self):
         self.assertEqual(plan_tiles(640, 480, 416, 0.25, 24), [])
         for w, h in [(1920, 1080), (1080, 1920), (8192, 900), (4000, 4000), (641, 83)]:

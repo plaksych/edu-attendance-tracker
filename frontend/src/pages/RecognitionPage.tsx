@@ -1,3 +1,4 @@
+import { lessonRooms } from '../lib/classrooms'
 import { TransferList, useUploads, type UploadInput } from '../components/UploadProvider'
 import { SearchField } from '../components/SearchField'
 import { FormEvent, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -124,8 +125,9 @@ function minutes(clock: string) {
 
 const labelLimit = 160
 
-function sessionLabel(session: SessionDetail, time: string) {
-  const { classroom, group, discipline } = session.schedule
+function sessionLabel(session: SessionDetail, time: string, room: string) {
+  const { group, discipline } = session.schedule
+  const classroom = lessonRooms(session.schedule).find(item => String(item.id) === room)
   if (!classroom) return ''
   const prefix = `Ауд. ${classroom.number} · ${group.name} · `
   const suffix = ` · ${session.date.split('-').reverse().join('.')}${time ? ' ' + time : ''}`
@@ -148,9 +150,10 @@ export function UploadDialog({ onClose, onSubmit }: { onClose: () => void; onSub
   const [time, setTime] = useState('')
   const [lookupError, setLookupError] = useState('')
   const [detailError, setDetailError] = useState('')
-  const rooms = new Map(lessons?.flatMap(({ schedule: { classroom } }) =>
-    classroom ? [[String(classroom.id), classroom.number] as const] : []))
-  const options = lessons?.filter(item => String(item.schedule.classroom?.id) === room) ?? []
+  const rooms = new Map(lessons?.flatMap(item =>
+    lessonRooms(item.schedule).map(r => [String(r.id), r.number] as const)))
+  const options = lessons?.filter(item => lessonRooms(item.schedule).some(r => String(r.id) === room)) ?? []
+  const selectedRoom = session && lessonRooms(session.schedule).find(r => String(r.id) === room)
   const available = session ? freeMeasurements(session) : []
   const ready = !linked || (!!session && session.date === day && !!room && !!time &&
     options.some(item => item.id === session.id) && available.some(m => String(m.id) === measurementId))
@@ -171,7 +174,7 @@ export function UploadDialog({ onClose, onSubmit }: { onClose: () => void; onSub
   const [file, setFile] = useState<File | null>(null)
   const [customLabel, setCustomLabel] = useState<string | null>(null)
   const [standaloneLabel, setStandaloneLabel] = useState('')
-  const automaticLabel = linked && session ? sessionLabel(session, time) : ''
+  const automaticLabel = linked && session ? sessionLabel(session, time, room) : ''
   const label = linked ? customLabel ?? automaticLabel : standaloneLabel
   const submittedLabel = label.trim() || automaticLabel || undefined
   const [reference, setReference] = useState('')
@@ -200,7 +203,8 @@ export function UploadDialog({ onClose, onSubmit }: { onClose: () => void; onSub
       if (!active) return
       setSession(value)
       setDay(value.date)
-      setRoom(String(value.schedule.classroom?.id ?? ''))
+      setRoom(current => lessonRooms(value.schedule).some(r => String(r.id) === current)
+        ? current : String(value.schedule.classroom?.id ?? ''))
       const free = freeMeasurements(value)
       const first = free.find(m => m.id === Number(params.get('measurement_id')) && sessionId === params.get('session_id'))
         ?? free.find(m => m.type === 'after_start') ?? free[0]
@@ -298,6 +302,7 @@ export function UploadDialog({ onClose, onSubmit }: { onClose: () => void; onSub
             : session && !available.length ? <span className="upload-span">Нет свободных замеров. Выберите другое занятие.</span>
             : session && <>
               <span className="upload-span field__hint">{session.schedule.group.name} · {session.schedule.discipline.name}</span>
+              {selectedRoom && <span className="upload-span field__hint">Профиль распознавания · {selectedRoom.lecture_hall ? 'Лекционный' : 'Обычный'}</span>}
               <label className="field">Время записи (МСК)
                 <input required className="input" type="time" value={time} min={fmtTime(session.schedule.starts_at)}
                   max={fmtTime(session.schedule.ends_at)} onChange={e => {
@@ -566,6 +571,7 @@ export function RecognitionPage() {
                 <span>{selected.media_type === 'video' ? 'Видео' : 'Изображение'} · {fmtBytes(selected.size_bytes)}</span>
                 {selected.session_id && <Link to={`/sessions/${selected.session_id}`}>Занятие №{selected.session_id}
                   {selected.recorded_at && ` · ${fmtClock(selected.recorded_at)}`}</Link>}
+                {!isStaticData && <span>{selected.job.lecture_hall ? 'Лекционный' : 'Обычный'} профиль · порог {pct(selected.job.confidence_threshold)}</span>}
                 <span>модель {selected.job.model_name} v{selected.job.model_version}</span>
               </div>
               {selected.job.result && (

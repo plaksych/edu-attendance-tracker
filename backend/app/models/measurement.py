@@ -118,6 +118,9 @@ class CameraCapture(Base):
     """Задание на запись ролика с одной камеры и результат этой записи."""
 
     __tablename__ = "camera_captures"
+    room_snapshot: Mapped[int | None] = mapped_column(Integer)
+    room_mode_snapshot: Mapped[str | None] = mapped_column(String(30))
+    lecture_confidence: Mapped[float | None] = mapped_column(Float)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     measurement_id: Mapped[int] = mapped_column(

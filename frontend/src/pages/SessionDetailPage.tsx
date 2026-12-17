@@ -1,3 +1,4 @@
+import { roomNames } from '../lib/classrooms'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { useSession } from '../auth/SessionProvider'
@@ -258,7 +259,7 @@ export function SessionDetailPage() {
             </div>
             <div>
               <dt>Аудитория</dt>
-              <dd>{schedule.classroom?.number ?? '—'}</dd>
+              <dd>{roomNames(schedule) || '—'}</dd>
             </div>
             <div>
               <dt>Преподаватель</dt>

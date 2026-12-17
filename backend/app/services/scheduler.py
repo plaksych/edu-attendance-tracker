@@ -20,6 +20,7 @@ from sqlalchemy import select, update, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session as DbSession, joinedload
 
+from app.core.classrooms import LECTURE_CONFIDENCE
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models import (
@@ -143,14 +144,14 @@ def ensure_camera_captures(db: DbSession) -> int:
     for m in measurements:
         if m.upload is not None:
             continue
-        classroom_id = m.session.schedule.classroom_id
+        rooms = {room.id: room for room in m.session.schedule.classrooms}
         links: list[ClassroomCamera] = []
-        if classroom_id is not None:
+        if rooms:
             links = db.scalars(
                 select(ClassroomCamera)
                 .join(Camera, Camera.id == ClassroomCamera.camera_id)
                 .where(
-                    ClassroomCamera.classroom_id == classroom_id,
+                    ClassroomCamera.classroom_id.in_(rooms.keys()),
                     Camera.enabled.is_(True),
                 )
                 .order_by(ClassroomCamera.priority)
@@ -164,6 +165,15 @@ def ensure_camera_captures(db: DbSession) -> int:
                 pg_insert(CameraCapture)
                 .values(
                     measurement_id=m.id,
+                    room_snapshot=link.classroom_id,
+                    room_mode_snapshot=(
+                        m.session.aggregation_mode_snapshot
+                        if link.classroom_id == m.session.schedule.classroom_id
+                        else rooms[link.classroom_id].aggregation_mode.value
+                    ),
+                    lecture_confidence=LECTURE_CONFIDENCE
+                    if rooms[link.classroom_id].lecture_hall
+                    else None,
                     camera_id=link.camera_id,
                     planned_at=m.planned_at,
                     duration_seconds=settings.capture_duration_seconds,

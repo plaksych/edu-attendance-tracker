@@ -1,3 +1,4 @@
+import { roomNames } from '../lib/classrooms'
 import { GroupSearch } from '../components/SearchField'
 import { useEffect, useRef, useState } from 'react'
 import { api, isStaticData } from '../api/client'
@@ -333,7 +334,7 @@ export function SchedulePage() {
                           {item.week_phase && <small> Неделя {item.week_phase} цикла</small>}
                         </td>}
                         <td>{item.teacher?.full_name ?? '—'}</td>
-                        <td>{item.classroom?.number ?? '—'}</td>
+                        <td>{roomNames(item) || '—'}</td>
                       </tr>
                     ))}
                   </tbody>

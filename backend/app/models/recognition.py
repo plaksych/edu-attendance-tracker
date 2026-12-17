@@ -2,6 +2,8 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
+    false,
     CheckConstraint,
     DateTime,
     Enum,
@@ -39,6 +41,9 @@ class RecognitionUpload(Base):
     measurement_id: Mapped[int | None] = mapped_column(
         ForeignKey("measurements.id", ondelete="RESTRICT")
     )
+    recorded_classroom_id: Mapped[int | None] = mapped_column(
+        ForeignKey("classrooms.id", ondelete="RESTRICT")
+    )
     recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     content_sha256: Mapped[str | None] = mapped_column(String(64))
     filename: Mapped[str] = mapped_column(String(255))
@@ -70,6 +75,9 @@ class RecognitionJob(Base):
     """Задание распознавания записи камеры или загруженного файла."""
 
     __tablename__ = "recognition_jobs"
+    lecture_hall: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     camera_capture_id: Mapped[int | None] = mapped_column(

@@ -75,7 +75,7 @@ class CaptureQueueGuardTests(unittest.TestCase):
         self.assertTrue(completed)
         self.assertEqual(len(cursor.calls), 2)
         self.assertIn("INSERT INTO recognition_jobs", cursor.calls[1][0])
-        self.assertEqual(cursor.calls[1][1], (15, 0.27))
+        self.assertEqual(cursor.calls[1][1], (0.27, 15))
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ SET status = 'processing',
 FROM selected
 WHERE job.id = selected.id
 RETURNING job.id, job.camera_capture_id, job.upload_id, job.sample_rate_fps,
-    job.confidence_threshold, job.attempts, job.claim_token
+    job.confidence_threshold, job.attempts, job.claim_token, job.lecture_hall
 """
 
 SOURCE_CONTEXT_SQL = """
@@ -121,6 +121,7 @@ class ClaimedJob:
     confidence_threshold: float
     attempts: int
     claim_token: str
+    lecture_hall: bool = False
 
 
 @dataclass
@@ -206,6 +207,7 @@ class Database:
                 confidence_threshold=float(row[4]),
                 attempts=row[5],
                 claim_token=row[6],
+                lecture_hall=row[7],
             )
 
         return self._run(operation)

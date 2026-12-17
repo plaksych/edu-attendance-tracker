@@ -89,6 +89,7 @@ class ScheduleRead(BaseModel):
     teacher: TeacherRead | None
     discipline: DisciplineRead
     classroom: ClassroomRead | None
+    extra_classrooms: list[ClassroomRead] = Field(default_factory=list)
 
 
 class ScheduleImportResult(BaseModel):

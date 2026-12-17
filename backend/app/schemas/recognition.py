@@ -13,6 +13,7 @@ class RecognitionUploadJobRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    lecture_hall: bool
     status: RecognitionStatus
     attempts: int
     model_name: str

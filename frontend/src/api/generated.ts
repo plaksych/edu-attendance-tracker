@@ -244,7 +244,7 @@ export interface paths {
         head?: never;
         /**
          * Изменить аудиторию
-         * @description Частичное обновление вместимости и режима объединения камер.
+         * @description Частичное обновление вместимости, профиля распознавания и режима объединения камер.
          */
         patch: operations["update_classroom_api_v1_classrooms__classroom_id__patch"];
         trace?: never;
@@ -1475,6 +1475,8 @@ export interface components {
             capacity?: number | null;
             /** Id */
             id: number;
+            /** Lecture Hall */
+            lecture_hall: boolean;
             /**
              * Number
              * @description Номер или название аудитории
@@ -1487,6 +1489,12 @@ export interface components {
             aggregation_mode?: components["schemas"]["CameraAggregationMode"] | null;
             /** Capacity */
             capacity?: number | null;
+            /**
+             * Lecture Hall
+             * @description Лекционный профиль распознавания
+             * @default false
+             */
+            lecture_hall: boolean;
         };
         /** CorrectionCreated */
         CorrectionCreated: {
@@ -2071,6 +2079,8 @@ export interface components {
             finished_at: string | null;
             /** Id */
             id: number;
+            /** Lecture Hall */
+            lecture_hall: boolean;
             /** Model Name */
             model_name: string;
             /** Model Version */
@@ -2258,6 +2268,8 @@ export interface components {
              * Format: time
              */
             ends_at: string;
+            /** Extra Classrooms */
+            extra_classrooms?: components["schemas"]["ClassroomRead"][];
             group: components["schemas"]["GroupRead"];
             /** Id */
             id: number;

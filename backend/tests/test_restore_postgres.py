@@ -84,7 +84,7 @@ def test_database_backup_restore(tmp_path):
                 == 23
             )
             assert (
-                conn.scalar(text("SELECT version_num FROM alembic_version")) == "0012"
+                conn.scalar(text("SELECT version_num FROM alembic_version")) == "0013"
             )
         engine.dispose()
     finally:

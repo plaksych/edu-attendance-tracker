@@ -45,6 +45,7 @@ export interface ClassroomCameraLink {
 }
 
 export interface Classroom {
+  lecture_hall?: boolean
   id: number
   number: string
   capacity: number | null
@@ -67,6 +68,7 @@ export interface ScheduleItem {
   teacher: Teacher | null
   discipline: Discipline
   classroom: Classroom | null
+  extra_classrooms?: Classroom[]
 }
 
 export interface WeekTypeInfo {
@@ -124,6 +126,7 @@ export type RecognitionStatus =
 export type RecognitionMediaType = 'image' | 'video'
 
 export interface RecognitionUploadJob {
+  lecture_hall?: boolean
   id: number
   status: RecognitionStatus
   attempts: number

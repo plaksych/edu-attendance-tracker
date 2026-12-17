@@ -354,6 +354,20 @@ export function CamerasPage() {
 
   useEffect(load, [load])
 
+  const [savingProfiles, setSavingProfiles] = useState<Set<number>>(new Set())
+  const changeProfile = async (id: number, lecture_hall: boolean) => {
+    setSavingProfiles(current => new Set(current).add(id))
+    setError(null)
+    try {
+      const updated = await api.updateClassroom(id, { lecture_hall })
+      setClassrooms(items => items?.map(item => item.id === id ? updated : item) ?? null)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setSavingProfiles(current => { const next = new Set(current); next.delete(id); return next })
+    }
+  }
+
   const changeMode = async (classroom: Classroom, mode: AggregationMode) => {
     try {
       await api.updateClassroom(classroom.id, { aggregation_mode: mode })
@@ -403,12 +417,14 @@ export function CamerasPage() {
 
       <section className="section">
         <h2>Аудитории</h2>
+        <p className="metric-note">Лекционный профиль увеличивает фрагменты кадра для дальних рядов. Изменения действуют для новых загрузок, повторной обработки и предстоящих записей камер.</p>
         <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>
                 <th>Аудитория</th>
                 <th>Вместимость</th>
+                <th>Профиль распознавания</th>
                 <th>Камеры</th>
                 <th>Режим объединения</th>
                 <th />
@@ -417,12 +433,12 @@ export function CamerasPage() {
             <tbody>
               {classrooms === null && (
                 <tr>
-                  <td colSpan={5} className="table__empty">Загрузка…</td>
+                  <td colSpan={6} className="table__empty">Загрузка…</td>
                 </tr>
               )}
               {classrooms?.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="table__empty">
+                  <td colSpan={6} className="table__empty">
                     Аудиторий пока нет
                     <small>Они появятся при импорте расписания или добавьте вручную</small>
                   </td>
@@ -432,6 +448,15 @@ export function CamerasPage() {
                 <tr key={classroom.id}>
                   <td className="cell-main">{classroom.number}</td>
                   <td className="num">{classroom.capacity ?? '—'}</td>
+                  <td>
+                    <select className="select" aria-label={`Профиль аудитории ${classroom.number}`}
+                      value={classroom.lecture_hall ? 'lecture' : 'standard'}
+                      disabled={savingProfiles.has(classroom.id)}
+                      onChange={event => void changeProfile(classroom.id, event.target.value === 'lecture')}>
+                      <option value="standard">Обычный</option>
+                      <option value="lecture">Лекционный</option>
+                    </select>
+                  </td>
                   <td>
                     {classroom.cameras.length === 0 ? (
                       <span style={{ color: 'var(--text-faint)' }}>нет камер</span>

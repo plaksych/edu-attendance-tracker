@@ -151,11 +151,15 @@ class ClassroomCreate(ClassroomBase):
 
 
 class ClassroomUpdate(BaseModel):
+    lecture_hall: bool = Field(
+        default=False, description="Лекционный профиль распознавания"
+    )
     capacity: int | None = Field(default=None, ge=1)
     aggregation_mode: CameraAggregationMode | None = None
 
 
 class ClassroomRead(ClassroomBase):
+    lecture_hall: bool
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
     id: int

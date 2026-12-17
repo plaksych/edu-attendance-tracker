@@ -217,6 +217,7 @@ class JobProcessor:
     def _metadata(self, job: ClaimedJob) -> dict:
         return {
             **self._detector.metadata,
+            "profile": "lecture_hall" if job.lecture_hall else "standard",
             "confidence_threshold": job.confidence_threshold,
             "sample_rate_fps": job.sample_rate_fps,
             "attempt": job.attempts,

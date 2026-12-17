@@ -24,7 +24,11 @@ from openpyxl.worksheet.worksheet import Worksheet
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
-from app.core.classrooms import excluded_classroom, normalize_classroom
+from app.core.classrooms import (
+    classroom_numbers,
+    excluded_classroom,
+    normalize_classroom,
+)
 from app.models import Classroom, Discipline, Group, Schedule, Teacher, WeekType
 from app.schemas.schedule import ScheduleImportResult
 
@@ -326,11 +330,10 @@ def import_timetable(db: DbSession, file: BinaryIO) -> ScheduleImportResult:
             if lesson.teacher
             else None
         )
-        classroom = (
-            _get_or_create(db, cache, Classroom, {"number": lesson.classroom})
-            if lesson.classroom
-            else None
-        )
+        rooms = [
+            _get_or_create(db, cache, Classroom, {"number": number})
+            for number in classroom_numbers(lesson.classroom)
+        ]
 
         key = (group.id, lesson.weekday, lesson.starts_at, lesson.week_type)
         if key in existing:
@@ -343,7 +346,8 @@ def import_timetable(db: DbSession, file: BinaryIO) -> ScheduleImportResult:
                 group_id=group.id,
                 teacher_id=teacher.id if teacher else None,
                 discipline_id=discipline.id,
-                classroom_id=classroom.id if classroom else None,
+                classroom=rooms[0] if rooms else None,
+                extra_classrooms=rooms[1:],
                 weekday=lesson.weekday,
                 starts_at=lesson.starts_at,
                 ends_at=lesson.ends_at,

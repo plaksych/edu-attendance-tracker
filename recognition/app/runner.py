@@ -22,6 +22,13 @@ class ChildFailure(Exception):
         self.permanent = permanent
 
 
+def profile_environment(lecture_hall: bool) -> dict[str, str]:
+    # Only override the child process. The parent may subsequently process a standard room.
+    if not lecture_hall:
+        return {}
+    return {"INFERENCE_TILE_SIZE": "288", "INFERENCE_MAX_TILES": "60"}
+
+
 def run_child(job, context, directory: str, heartbeat, stop):
     root = Path(directory)
     request, response = root / "request.json", root / "response.json"
@@ -68,6 +75,7 @@ def run_child(job, context, directory: str, heartbeat, stop):
         "minio_bucket",
     ):
         env[key.upper()] = str(getattr(settings, key))
+    env.update(profile_environment(job.lecture_hall))
     env.update(
         {
             "TMPDIR": directory,

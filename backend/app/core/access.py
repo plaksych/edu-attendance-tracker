@@ -19,6 +19,7 @@ from app.models import (
     Session,
     Teacher,
 )
+from app.models.schedule import schedule_extra_rooms
 from app.models.security import AuditEvent
 
 
@@ -63,8 +64,14 @@ def restrict_teacher_reads(state):
     uploads = RecognitionUpload.__table__
     jobs = RecognitionJob.__table__
     schedule_ids = select(schedule.c.id).where(schedule.c.group_id.in_(groups))
-    classroom_ids = select(schedule.c.classroom_id).where(
-        schedule.c.group_id.in_(groups)
+    classroom_ids = (
+        select(schedule.c.classroom_id)
+        .where(schedule.c.group_id.in_(groups))
+        .union(
+            select(schedule_extra_rooms.c.classroom_id).where(
+                schedule_extra_rooms.c.schedule_id.in_(schedule_ids)
+            )
+        )
     )
     camera_links = ClassroomCamera.__table__
     session_ids = select(sessions.c.id).where(sessions.c.schedule_id.in_(schedule_ids))
@@ -113,9 +120,7 @@ def restrict_teacher_reads(state):
         ),
         (
             Classroom,
-            Classroom.id.in_(
-                select(schedule.c.classroom_id).where(schedule.c.group_id.in_(groups))
-            ),
+            Classroom.id.in_(classroom_ids),
         ),
         (
             Discipline,

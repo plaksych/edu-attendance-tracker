@@ -6,11 +6,11 @@ const groups: Group[] = [24, 32, 18].map((count, index) => ({ id: index + 1, nam
 const fixtureGroupSizes = new Map(groups.map(group => [group.id, group.students_count]))
 const teachers: Teacher[] = groups.map(g => ({ id: g.id, full_name: `Преподаватель ${g.id}`, email: null, department: 'Учебная кафедра' }))
 const disciplines: Discipline[] = ['Прикладная математика', 'Информационные системы', 'Основы статистики'].map((name, index) => ({ id: index + 1, name }))
-const classrooms: Classroom[] = groups.map(g => ({ id: g.id, number: `Д-${100 + g.id}`, capacity: 40, aggregation_mode: 'single', cameras: [] }))
+const classrooms: Classroom[] = groups.map(g => ({ id: g.id, number: `Д-${100 + g.id}`, capacity: 40, aggregation_mode: 'single', lecture_hall: false, cameras: [] }))
 let cameras: Camera[] = []
 const schedule: ScheduleItem[] = Array.from({ length: 15 }, (_, index) => {
   const entity = index % 3
-  return { id: index + 1, weekday: Math.floor(index / 3) + 1, starts_at: ['09:00:00', '11:00:00', '14:00:00'][entity], ends_at: ['10:30:00', '12:30:00', '15:30:00'][entity], week_type: 'every', lesson_type: 'практика', group: groups[entity], teacher: teachers[entity], discipline: disciplines[(entity + Math.floor(index / 3)) % 3], classroom: classrooms[entity] }
+  return { id: index + 1, weekday: Math.floor(index / 3) + 1, starts_at: ['09:00:00', '11:00:00', '14:00:00'][entity], ends_at: ['10:30:00', '12:30:00', '15:30:00'][entity], week_type: 'every', lesson_type: 'практика', group: groups[entity], teacher: teachers[entity], discipline: disciplines[(entity + Math.floor(index / 3)) % 3], classroom: classrooms[entity], extra_classrooms: [] }
 })
 const cancelled = new Set<number>()
 function find<T extends { id: number }>(items: T[], id: number): T {
@@ -68,7 +68,7 @@ function entity(id: number, dimension: 'group' | 'teacher' | 'discipline'): Enti
 
 const uploads: RecognitionUpload[] = [{
   id: 1, provenance: 'demo_fixture', filename: 'synthetic-classroom.png', label: 'Учебная сцена · схема аудитории', media_type: 'image', content_type: 'image/png', size_bytes: 20919, reference_people_count: null, created_at: `${DEMO_DATE}T09:15:00+03:00`,
-  job: { id: 1, status: 'completed', attempts: 0, model_name: 'Учебный пример', model_version: 'без инференса', sample_rate_fps: 1, confidence_threshold: 0.35, started_at: null, finished_at: null, error: null,
+  job: { id: 1, status: 'completed', attempts: 0, model_name: 'Учебный пример', model_version: 'без инференса', sample_rate_fps: 1, lecture_hall: false, confidence_threshold: 0.35, started_at: null, finished_at: null, error: null,
     result: { provenance: 'demo_fixture', people_count: 18, detected_median: 18, detected_percentile_75: 18, detected_max: 18, average_confidence: null, count_stddev: 0, sampled_frames: 1, source_frames: 1, source_duration_ms: 0, representative_frame_ms: 0, absolute_error: null, relative_error: null, within_tolerance: null, media_expires_at: null },
   },
 }]
@@ -80,8 +80,8 @@ export const staticApi = {
   async getTeachers() { return clone(teachers) },
   async getDisciplines() { return clone(disciplines) },
   async getClassrooms() { return clone(classrooms) },
-  async createClassroom(payload: { number: string; capacity: number | null }): Promise<Classroom> { const item: Classroom = { ...payload, id: Math.max(...classrooms.map(c => c.id)) + 1, aggregation_mode: 'single', cameras: [] }; classrooms.push(item); return clone(item) },
-  async updateClassroom(id: number, payload: { capacity?: number | null; aggregation_mode?: AggregationMode }) { Object.assign(find(classrooms, id), payload); return clone(find(classrooms, id)) },
+  async createClassroom(payload: { number: string; capacity: number | null }): Promise<Classroom> { const item: Classroom = { ...payload, id: Math.max(...classrooms.map(c => c.id)) + 1, aggregation_mode: 'single', lecture_hall: false, cameras: [] }; classrooms.push(item); return clone(item) },
+  async updateClassroom(id: number, payload: { capacity?: number | null; aggregation_mode?: AggregationMode; lecture_hall?: boolean }) { Object.assign(find(classrooms, id), payload); return clone(find(classrooms, id)) },
   async assignClassroomCameras(id: number, payload: { camera_id: number; role: CameraRole; priority: number; zone_code?: string | null }[]) { const room = find(classrooms, id); room.cameras = payload.map(p => ({ camera: { id: p.camera_id, name: find(cameras, p.camera_id).name }, role: p.role, priority: p.priority, zone_code: p.zone_code ?? null, enabled: true })); return clone(room) },
   async getCameras() { return clone(cameras) },
   async createCamera(payload: { name: string; rtsp_url: string; capture_group: string; enabled: boolean }) { const camera = { ...payload, id: Math.max(0, ...cameras.map(c => c.id)) + 1, classroom_number: null, created_at: `${DEMO_DATE}T09:00:00+03:00` }; cameras.push(camera); return clone(camera) },

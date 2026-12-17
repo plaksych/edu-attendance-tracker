@@ -1,3 +1,4 @@
+import { roomNames } from '../lib/classrooms'
 import { GroupSearch } from '../components/SearchField'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -79,7 +80,7 @@ export function SessionsPage() {
 
   const isToday = date === today()
   const groups = [...new Map((sessions ?? []).map(s => [s.schedule.group.id, s.schedule.group])).values()]
-  const visible = (sessions ?? []).filter(s => (!groupFilter || String(s.schedule.group.id) === groupFilter) && (!statusFilter || s.status === statusFilter) && (!search || `${s.schedule.discipline.name} ${s.schedule.teacher?.full_name ?? ''} ${s.schedule.classroom?.number ?? ''}`.toLocaleLowerCase('ru-RU').includes(search.toLocaleLowerCase('ru-RU'))))
+  const visible = (sessions ?? []).filter(s => (!groupFilter || String(s.schedule.group.id) === groupFilter) && (!statusFilter || s.status === statusFilter) && (!search || `${s.schedule.discipline.name} ${s.schedule.teacher?.full_name ?? ''} ${roomNames(s.schedule)}`.toLocaleLowerCase('ru-RU').includes(search.toLocaleLowerCase('ru-RU'))))
 
   return (
     <>
@@ -180,7 +181,7 @@ export function SessionsPage() {
                         {s.schedule.lesson_type ? ` · ${s.schedule.lesson_type}` : ''}
                       </div>
                     </td>
-                    <td>{s.schedule.classroom?.number ?? '—'}</td>
+                    <td>{roomNames(s.schedule) || '—'}</td>
                     <td>
                       <Pill info={SESSION_STATUS[s.status]} />
                     </td>

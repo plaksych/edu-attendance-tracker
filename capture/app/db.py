@@ -278,11 +278,12 @@ class Database:
                 return cur.fetchone() is not None
             cur.execute(
                 """
-                INSERT INTO recognition_jobs (camera_capture_id, confidence_threshold)
-                VALUES (%s, %s)
+                INSERT INTO recognition_jobs (camera_capture_id, confidence_threshold, lecture_hall)
+                SELECT id, COALESCE(lecture_confidence, %s), lecture_confidence IS NOT NULL
+                FROM camera_captures WHERE id = %s
                 ON CONFLICT (camera_capture_id) DO NOTHING
                 """,
-                (capture_id, self._confidence_threshold),
+                (self._confidence_threshold, capture_id),
             )
             return True
 

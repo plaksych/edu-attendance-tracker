@@ -8,6 +8,7 @@ import struct
 import subprocess
 import tempfile
 from pathlib import Path
+import pytest
 from PIL import Image
 
 from starlette.datastructures import Headers, UploadFile
@@ -118,7 +119,8 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_manual_recording_bound_to_lesson(world):
+@pytest.mark.parametrize("lecture", [False, True])
+def test_manual_recording_bound_to_lesson(world, lecture):
     from datetime import datetime, timezone
     from zoneinfo import ZoneInfo
     from test_access import login
@@ -128,6 +130,15 @@ def test_manual_recording_bound_to_lesson(world):
     client, factory = world
     headers = login(client, "operator")
     with factory() as db:
+        room_id = 1
+        if lecture:
+            from app.models import Session, Classroom
+
+            room = Classroom(number="458")
+            schedule = db.get(Session, 1).schedule
+            schedule.extra_classrooms.append(room)
+            db.flush()
+            room_id = room.id
         db.add(
             Measurement(
                 session_id=1,
@@ -144,7 +155,7 @@ def test_manual_recording_bound_to_lesson(world):
             files={"file": ("lesson.mp4", b"video", "video/mp4")},
             data=dict(
                 {
-                    "classroom_id": 1,
+                    "classroom_id": room_id,
                     "session_id": 1,
                     "measurement_id": 1,
                     "recording_time": "09:10",
@@ -176,7 +187,10 @@ def test_manual_recording_bound_to_lesson(world):
             stamp = stamp.astimezone(ZoneInfo("Europe/Moscow"))
         assert stamp.replace(tzinfo=None) == datetime(2026, 9, 23, 9, 10)
         assert response.json()["measurement_id"] == 1
-        assert response.json()["job"]["confidence_threshold"] == 0.7
+        assert response.json()["job"]["lecture_hall"] is lecture
+        assert response.json()["job"]["confidence_threshold"] == (
+            0.18 if lecture else 0.7
+        )
         assert send().json()["id"] == response.json()["id"]
         assert send(key="duplicate").status_code == 409
         assert client.get("/api/v1/sessions/1").json()["measurements"][0]["has_upload"]

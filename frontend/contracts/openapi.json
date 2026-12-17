@@ -723,7 +723,7 @@
           "Справочники"
         ],
         "summary": "Изменить аудиторию",
-        "description": "Частичное обновление вместимости и режима объединения камер.",
+        "description": "Частичное обновление вместимости, профиля распознавания и режима объединения камер.",
         "operationId": "update_classroom_api_v1_classrooms__classroom_id__patch",
         "security": [
           {
@@ -3774,6 +3774,10 @@
             "description": "Как объединять результаты камер: single — одна камера, maximum — пересекающиеся зоны, sum — непересекающиеся зоны, primary_backup — основная и резервная",
             "default": "single"
           },
+          "lecture_hall": {
+            "type": "boolean",
+            "title": "Lecture Hall"
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -3790,12 +3794,19 @@
         "type": "object",
         "required": [
           "number",
+          "lecture_hall",
           "id"
         ],
         "title": "ClassroomRead"
       },
       "ClassroomUpdate": {
         "properties": {
+          "lecture_hall": {
+            "type": "boolean",
+            "title": "Lecture Hall",
+            "description": "Лекционный профиль распознавания",
+            "default": false
+          },
           "capacity": {
             "anyOf": [
               {
@@ -5150,6 +5161,10 @@
             "type": "integer",
             "title": "Id"
           },
+          "lecture_hall": {
+            "type": "boolean",
+            "title": "Lecture Hall"
+          },
           "status": {
             "$ref": "#/components/schemas/RecognitionStatus"
           },
@@ -5230,6 +5245,7 @@
         "type": "object",
         "required": [
           "id",
+          "lecture_hall",
           "status",
           "attempts",
           "model_name",
@@ -5695,6 +5711,13 @@
                 "type": "null"
               }
             ]
+          },
+          "extra_classrooms": {
+            "items": {
+              "$ref": "#/components/schemas/ClassroomRead"
+            },
+            "type": "array",
+            "title": "Extra Classrooms"
           }
         },
         "type": "object",

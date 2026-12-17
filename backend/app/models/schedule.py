@@ -7,6 +7,8 @@ if TYPE_CHECKING:
 
 from sqlalchemy import (
     CheckConstraint,
+    Column,
+    Table,
     Date,
     DateTime,
     Enum,
@@ -38,6 +40,20 @@ class WeekType(str, enum.Enum):
     every = "every"
     white = "white"
     green = "green"
+
+
+schedule_extra_rooms = Table(
+    "schedule_extra_rooms",
+    Base.metadata,
+    Column(
+        "schedule_id", ForeignKey("schedule.id", ondelete="CASCADE"), primary_key=True
+    ),
+    Column(
+        "classroom_id",
+        ForeignKey("classrooms.id", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+)
 
 
 class Schedule(Base):
@@ -97,6 +113,14 @@ class Schedule(Base):
     classroom: Mapped[Optional["Classroom"]] = relationship(
         back_populates="schedule_items"
     )  # noqa: F821
+    extra_classrooms: Mapped[list["Classroom"]] = relationship(
+        secondary=schedule_extra_rooms, order_by="Classroom.number", lazy="selectin"
+    )
+
+    @property
+    def classrooms(self) -> list["Classroom"]:
+        return ([self.classroom] if self.classroom else []) + self.extra_classrooms
+
     sessions: Mapped[list["Session"]] = relationship(back_populates="schedule")
 
 

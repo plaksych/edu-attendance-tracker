@@ -1,6 +1,7 @@
-from sqlalchemy import Enum, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, false, Enum, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.classrooms import default_lecture_hall
 from app.core.database import Base
 from app.models.enums import CameraAggregationMode
 
@@ -45,6 +46,13 @@ class Classroom(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     number: Mapped[str] = mapped_column(String(50), unique=True)
+    lecture_hall: Mapped[bool] = mapped_column(
+        Boolean,
+        server_default=false(),
+        default=lambda context: default_lecture_hall(
+            context.get_current_parameters()["number"]
+        ),
+    )
     capacity: Mapped[int | None] = mapped_column(Integer)
     aggregation_mode: Mapped[CameraAggregationMode] = mapped_column(
         Enum(CameraAggregationMode, name="camera_aggregation_mode"),

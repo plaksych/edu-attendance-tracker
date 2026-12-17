@@ -26,7 +26,7 @@ class PostgresQueueTests(unittest.TestCase):
             cur.execute(f"SET search_path TO {self.schema}")
             cur.execute("""CREATE TABLE recognition_jobs (
                 id serial PRIMARY KEY, camera_capture_id int, upload_id int,
-                sample_rate_fps float DEFAULT 1, confidence_threshold float DEFAULT 0.35,
+                lecture_hall boolean DEFAULT false, sample_rate_fps float DEFAULT 1, confidence_threshold float DEFAULT 0.35,
                 status text DEFAULT 'pending', worker_id text, claim_token varchar(36),
                 lease_until timestamptz, heartbeat_at timestamptz,
                 attempts int DEFAULT 0, started_at timestamptz, finished_at timestamptz,

@@ -11,7 +11,11 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import joinedload
 
-from app.core.classrooms import excluded_classroom, normalize_classroom
+from app.core.classrooms import (
+    classroom_numbers,
+    excluded_classroom,
+    normalize_classroom,
+)
 from app.core.config import settings
 from app.models import (
     Classroom,
@@ -275,7 +279,7 @@ def as_lesson(item):
         group=item.group.name,
         discipline=item.discipline.name,
         teacher=item.teacher.full_name if item.teacher else None,
-        classroom=item.classroom.number if item.classroom else None,
+        classroom=",".join(room.number for room in item.classrooms) or None,
         weekday=item.weekday,
         starts_at=item.starts_at,
         ends_at=item.ends_at,
@@ -298,7 +302,10 @@ def _is_shared_lesson(lesson: Lesson, other: Lesson) -> bool:
         return False
     resources = (
         (lesson.teacher, other.teacher),
-        (lesson.classroom, other.classroom),
+        (
+            set(classroom_numbers(lesson.classroom)),
+            set(classroom_numbers(other.classroom)),
+        ),
     )
     return any(left and left == right for left, right in resources) and all(
         not left or not right or left == right for left, right in resources
@@ -346,19 +353,34 @@ class _ScheduleIndex:
             for label, name in (
                 ("группа", lesson.group),
                 ("преподаватель", lesson.teacher),
-                ("аудитория", lesson.classroom),
+                *(
+                    ("аудитория", number)
+                    for number in classroom_numbers(lesson.classroom)
+                ),
             )
             if name
         )
 
+    @staticmethod
+    def signature(lesson):
+        return tuple(
+            (
+                key,
+                tuple(sorted(classroom_numbers(value)))
+                if key == "classroom"
+                else value,
+            )
+            for key, value in lesson
+        )
+
     def __contains__(self, lesson):
-        return tuple(lesson) in self.signatures
+        return self.signature(lesson) in self.signatures
 
     def add(self, lesson):
         for key in self.keys(lesson):
             self.resources[key].append(len(self.lessons))
         self.lessons.append(lesson)
-        self.signatures.add(tuple(lesson))
+        self.signatures.add(self.signature(lesson))
 
     def overlaps(self, lesson):
         matches = defaultdict(list)
@@ -474,13 +496,17 @@ def apply(db, lessons, *, from_export=False):
         group = get(Group, "name", lesson.group)
         discipline = get(Discipline, "name", lesson.discipline)
         teacher = get(Teacher, "full_name", lesson.teacher)
-        classroom = get(Classroom, "number", lesson.classroom)
+        rooms = [
+            get(Classroom, "number", number)
+            for number in classroom_numbers(lesson.classroom)
+        ]
         db.add(
             Schedule(
                 group_id=group.id,
                 discipline_id=discipline.id,
                 teacher_id=teacher.id if teacher else None,
-                classroom_id=classroom.id if classroom else None,
+                classroom=rooms[0] if rooms else None,
+                extra_classrooms=rooms[1:],
                 weekday=lesson.weekday,
                 starts_at=lesson.starts_at,
                 ends_at=lesson.ends_at,

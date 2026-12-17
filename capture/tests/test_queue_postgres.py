@@ -24,13 +24,14 @@ class CapturePostgresTests(unittest.TestCase):
                 capture_group text DEFAULT 'default', rtsp_url text);
                 CREATE TABLE measurements(id int PRIMARY KEY, session_id int);
                 CREATE TABLE camera_captures(id serial PRIMARY KEY, measurement_id int DEFAULT 1,
-                camera_id int DEFAULT 1, planned_at timestamptz DEFAULT now(),
+                camera_id int DEFAULT 1, lecture_confidence float, planned_at timestamptz DEFAULT now(),
                 duration_seconds int DEFAULT 20, attempts int DEFAULT 0, status text DEFAULT 'pending',
                 worker_id text, claim_token varchar(36), lease_until timestamptz,
                 updated_at timestamptz DEFAULT now(), capture_started_at timestamptz,
                 capture_finished_at timestamptz, original_bucket text, original_object_key text,
                 content_type text, size_bytes bigint, duration_ms int, error text);
-                CREATE TABLE recognition_jobs(id serial PRIMARY KEY, camera_capture_id int UNIQUE);
+                CREATE TABLE recognition_jobs(id serial PRIMARY KEY, camera_capture_id int UNIQUE,
+                confidence_threshold float, lecture_hall boolean);
                 INSERT INTO cameras(id, rtsp_url) VALUES (1, 'encrypted:test');
                 INSERT INTO measurements(id, session_id) VALUES (1, 1)""")
 

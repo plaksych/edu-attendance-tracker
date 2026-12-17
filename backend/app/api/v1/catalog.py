@@ -1,10 +1,19 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession, selectinload
 
+from app.core.classrooms import LECTURE_CONFIDENCE
 from app.core.database import get_db
-from app.models import Classroom, ClassroomCamera, Discipline, Group, Teacher
+from app.models import (
+    CameraCapture,
+    CaptureStatus,
+    Classroom,
+    ClassroomCamera,
+    Discipline,
+    Group,
+    Teacher,
+)
 from app.schemas.catalog import (
     ClassroomCreate,
     ClassroomRead,
@@ -152,7 +161,7 @@ def create_classroom(payload: ClassroomCreate, db: DbSession = Depends(get_db)):
     "/classrooms/{classroom_id}",
     response_model=ClassroomRead,
     summary="Изменить аудиторию",
-    description="Частичное обновление вместимости и режима объединения камер.",
+    description="Частичное обновление вместимости, профиля распознавания и режима объединения камер.",
 )
 def update_classroom(
     classroom_id: int, payload: ClassroomUpdate, db: DbSession = Depends(get_db)
@@ -162,5 +171,18 @@ def update_classroom(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Аудитория не найдена")
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(classroom, field, value)
+    if "lecture_hall" in payload.model_fields_set:
+        db.execute(
+            update(CameraCapture)
+            .where(
+                CameraCapture.room_snapshot == classroom_id,
+                CameraCapture.status == CaptureStatus.pending,
+            )
+            .values(
+                lecture_confidence=LECTURE_CONFIDENCE
+                if classroom.lecture_hall
+                else None
+            )
+        )
     db.commit()
     return db.scalars(_classrooms_query().where(Classroom.id == classroom_id)).one()

@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session as DbSession, selectinload, aliased
 
+from app.core.classrooms import LECTURE_CONFIDENCE
 from app.core.config import settings
 from app.core.database import get_db
 from app.models import (
@@ -52,6 +53,20 @@ def _uploads_query():
     return select(RecognitionUpload).options(
         selectinload(RecognitionUpload.jobs).selectinload(RecognitionJob.result)
     )
+
+
+def _profile(session: Session | None, classroom_id: int | None) -> tuple[bool, float]:
+    rooms = session.schedule.classrooms if session else []
+    room = (
+        next((r for r in rooms if r.id == classroom_id), None)
+        if classroom_id is not None
+        else (rooms[0] if rooms else None)
+    )
+    if classroom_id is not None and room is None:
+        raise HTTPException(422, "Аудитория не соответствует занятию")
+    if room and room.lecture_hall:
+        return True, LECTURE_CONFIDENCE
+    return False, settings.recognition_confidence_threshold
 
 
 def _get_upload(upload_id: int, db: DbSession) -> RecognitionUpload:
@@ -107,9 +122,7 @@ def create_upload(
     measurement_id: int | None = Form(default=None),
     db: DbSession = Depends(get_db),
 ):
-    if confidence_threshold is None:
-        confidence_threshold = settings.recognition_confidence_threshold
-    elif request.state.user.role != "admin":
+    if confidence_threshold is not None and request.state.user.role != "admin":
         raise HTTPException(
             403, "Изменять порог распознавания может только администратор"
         )
@@ -120,6 +133,9 @@ def create_upload(
         )
         if session is None:
             raise HTTPException(404, "Занятие не найдено")
+    lecture_hall, default_threshold = _profile(session, classroom_id)
+    if confidence_threshold is None:
+        confidence_threshold = default_threshold
     recorded_at = None
     if classroom_id is not None or recording_time is not None:
         if (
@@ -130,8 +146,6 @@ def create_upload(
         ):
             raise HTTPException(422, "Выберите аудиторию, занятие, время и замер")
         lesson = session.schedule
-        if lesson.classroom_id != classroom_id:
-            raise HTTPException(422, "Аудитория не соответствует занятию")
         if (
             recording_time.tzinfo
             or not lesson.starts_at <= recording_time <= lesson.ends_at
@@ -232,6 +246,7 @@ def create_upload(
 
     upload = RecognitionUpload(
         recorded_at=recorded_at,
+        recorded_classroom_id=classroom_id,
         owner_id=request.state.user.id,
         session_id=session_id,
         measurement_id=measurement_id,
@@ -251,6 +266,7 @@ def create_upload(
             model_version=settings.recognition_model_version,
             sample_rate_fps=sample_rate_fps,
             confidence_threshold=confidence_threshold,
+            lecture_hall=lecture_hall,
         )
     ]
     db.add(upload)
@@ -392,6 +408,7 @@ def retry(upload_id: int, request: Request, db: DbSession = Depends(get_db)):
     )
     if record.resource_id is not None:
         return _get_upload(upload_id, db)
+    session = None
     if upload.session_id is not None:
         session = db.scalar(
             select(Session).where(Session.id == upload.session_id).with_for_update()
@@ -404,11 +421,13 @@ def retry(upload_id: int, request: Request, db: DbSession = Depends(get_db)):
         RecognitionStatus.cancelled,
     }:
         raise HTTPException(409, "Обработка ещё не завершена")
+    lecture_hall, threshold = _profile(session, upload.recorded_classroom_id)
     job = RecognitionJob(
+        lecture_hall=lecture_hall,
         model_name=old.model_name,
         model_version=old.model_version,
         sample_rate_fps=old.sample_rate_fps,
-        confidence_threshold=settings.recognition_confidence_threshold,
+        confidence_threshold=threshold,
     )
     upload.jobs.append(job)
     db.flush()

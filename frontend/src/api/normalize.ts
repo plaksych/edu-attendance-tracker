@@ -10,7 +10,7 @@ export function teacher(value: Wire['TeacherRead']): Teacher { return { ...value
 export function camera(value: Wire['CameraRead']): Camera { return { ...value, classroom_number: value.classroom_number ?? null, rtsp_url: '' } }
 export function classroom(value: Wire['ClassroomRead']): Classroom { return { ...value, capacity: value.capacity ?? null, cameras: value.cameras ?? [] } }
 export function schedule(value: Wire['ScheduleRead']): ScheduleItem {
-  return { ...value, group: group(value.group), teacher: value.teacher ? teacher(value.teacher) : null, classroom: value.classroom ? classroom(value.classroom) : null }
+  return { ...value, group: group(value.group), teacher: value.teacher ? teacher(value.teacher) : null, classroom: value.classroom ? classroom(value.classroom) : null, extra_classrooms: value.extra_classrooms?.map(classroom) ?? [] }
 }
 export function session(value: Wire['app__schemas__session__SessionRead']): Session {
   return { ...value, schedule: schedule(value.schedule), attendance: value.attendance ?? null, measurements: (value.measurements ?? []).map(m => ({ ...m, provenance: provenance(m.provenance) })) }

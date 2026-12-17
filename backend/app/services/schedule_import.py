@@ -19,7 +19,11 @@ from openpyxl import Workbook, load_workbook
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
-from app.core.classrooms import excluded_classroom, normalize_classroom
+from app.core.classrooms import (
+    classroom_numbers,
+    excluded_classroom,
+    normalize_classroom,
+)
 from app.models import Classroom, Discipline, Group, Schedule, Teacher, WeekType
 from app.schemas.schedule import ScheduleImportResult
 
@@ -196,11 +200,10 @@ def import_schedule(db: DbSession, file: BinaryIO) -> ScheduleImportResult:
             group = _get_or_create(db, Group, {"name": group_name})
             teacher = _get_or_create(db, Teacher, {"full_name": teacher_name})
             discipline = _get_or_create(db, Discipline, {"name": discipline_name})
-            classroom = (
-                _get_or_create(db, Classroom, {"number": classroom_number})
-                if classroom_number
-                else None
-            )
+            rooms = [
+                _get_or_create(db, Classroom, {"number": number})
+                for number in classroom_numbers(classroom_number)
+            ]
 
             duplicate = db.scalars(
                 select(Schedule).where(
@@ -219,7 +222,8 @@ def import_schedule(db: DbSession, file: BinaryIO) -> ScheduleImportResult:
                     group_id=group.id,
                     teacher_id=teacher.id,
                     discipline_id=discipline.id,
-                    classroom_id=classroom.id if classroom else None,
+                    classroom=rooms[0] if rooms else None,
+                    extra_classrooms=rooms[1:],
                     weekday=weekday,
                     starts_at=starts_at,
                     ends_at=ends_at,

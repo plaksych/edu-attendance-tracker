@@ -65,7 +65,7 @@ class MaintenanceUnitTests(unittest.TestCase):
 
     def test_no_camera_keeps_measurement_available_for_upload(self):
         measurement = SimpleNamespace(
-            session=SimpleNamespace(schedule=SimpleNamespace(classroom_id=None)),
+            session=SimpleNamespace(schedule=SimpleNamespace(classroom_id=None, classrooms=[])),
             status="scheduled",
             upload=None,
         )

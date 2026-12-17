@@ -32,7 +32,7 @@ const liveApi = {
     request<Wire['ClassroomRead']>('/classrooms', json('POST', payload)).then(normalize.classroom),
   updateClassroom: (
     id: number,
-    payload: { capacity?: number | null; aggregation_mode?: AggregationMode },
+    payload: { capacity?: number | null; aggregation_mode?: AggregationMode; lecture_hall?: boolean },
   ) => request<Wire['ClassroomRead']>(`/classrooms/${id}`, json('PATCH', payload)).then(normalize.classroom),
   assignClassroomCameras: (
     id: number,

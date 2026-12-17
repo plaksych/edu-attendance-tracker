@@ -116,7 +116,7 @@ def _session_slot(schedule: Schedule):
         schedule.group_id,
         schedule.discipline_id,
         schedule.teacher_id,
-        schedule.classroom_id,
+        tuple(sorted(room.id for room in schedule.classrooms)),
         schedule.starts_at,
         schedule.ends_at,
         schedule.lesson_type,
