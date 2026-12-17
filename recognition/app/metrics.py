@@ -32,8 +32,8 @@ def calculate_count_metrics(
 
     detected = round(statistics.median(counts))
     absolute_error = abs(detected - reference_people_count)
-    # Целая часть даёт наибольшее число людей в пределах 10% эталона.
-    allowed_error = max(tolerance_people, reference_people_count // 10)
+    # Целая часть даёт наибольшее число людей в пределах 15% эталона.
+    allowed_error = max(tolerance_people, reference_people_count * 15 // 100)
     return CountMetrics(
         count_stddev=count_stddev,
         absolute_error=absolute_error,
